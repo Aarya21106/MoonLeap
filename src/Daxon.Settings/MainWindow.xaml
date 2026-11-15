@@ -1,0 +1,511 @@
+<Window x:Class="Daxon.Settings.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:Daxon.Settings.Controls"
+        xmlns:local="clr-namespace:Daxon.Settings"
+        xmlns:vm="clr-namespace:Daxon.Settings.ViewModels"
+        Title="Daxon Settings"
+        Width="1020" Height="740" MinWidth="780" MinHeight="520"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Brush.Window}"
+        Foreground="{DynamicResource Brush.Text}"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        FontSize="13"
+        Icon="{StaticResource Image.DaxonLogo}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        TextOptions.TextHintingMode="Fixed">
+    <Window.Resources>
+        <local:EqualsToVisibilityConverter x:Key="ShowWhen" />
+
+        <!-- Value shown next to a slider. -->
+        <Style x:Key="SliderValue" TargetType="TextBlock">
+            <Setter Property="Width" Value="64" />
+            <Setter Property="Margin" Value="10,0,0,0" />
+            <Setter Property="TextAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+        </Style>
+
+        <!-- One page: scrolls on its own, centred column, shown only while selected. -->
+        <Style x:Key="PageScroller" TargetType="ScrollViewer">
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="Focusable" Value="False" />
+        </Style>
+        <Style x:Key="PageColumn" TargetType="StackPanel">
+            <Setter Property="Margin" Value="40,34,40,44" />
+            <Setter Property="MaxWidth" Value="720" />
+        </Style>
+
+        <!-- Mock notch used by the preview. -->
+        <Style x:Key="MockNotch" TargetType="Border">
+            <Setter Property="Background" Value="#FF000000" />
+            <Setter Property="BorderBrush" Value="#33FFFFFF" />
+            <Setter Property="BorderThickness" Value="1,0,1,1" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="RenderTransformOrigin" Value="0.5,0" />
+        </Style>
+    </Window.Resources>
+
+    <Grid Background="{DynamicResource Brush.Window}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="236" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- ===================== Sidebar ===================== -->
+        <Border Background="{DynamicResource Brush.Nav}" BorderBrush="{DynamicResource Brush.NavBorder}" BorderThickness="0,0,1,0">
+            <Grid Margin="12,18,12,14">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Orientation="Horizontal" Margin="8,0,0,22">
+                    <Image Source="{StaticResource Image.DaxonLogo}" Width="30" Height="30" />
+                    <TextBlock Text="Daxon" Margin="11,0,0,0" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
+                </StackPanel>
+
+                <ListBox Grid.Row="1" x:Name="Nav"
+                         ItemsSource="{x:Static vm:SettingsViewModel.Pages}"
+                         SelectedIndex="{Binding PageIndex, Mode=TwoWay}"
+                         ItemContainerStyle="{StaticResource NavItem}"
+                         Background="Transparent" BorderThickness="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         AutomationProperties.Name="Settings sections" />
+
+                <StackPanel Grid.Row="2" Margin="10,0,0,0">
+                    <TextBlock Text="{Binding SaveStatus}" Style="{StaticResource Text.Caption}" FontSize="12" />
+                    <TextBlock Text="{Binding Source={x:Static vm:SettingsViewModel.Version}, StringFormat=Version {0}}"
+                               Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ===================== Pages ===================== -->
+        <Grid Grid.Column="1">
+
+            <!-- Page: General -->
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=0}">
+                <StackPanel Style="{StaticResource PageColumn}">
+                    <TextBlock Text="General" Style="{StaticResource Text.PageTitle}" />
+                    <TextBlock Text="How Daxon starts listening, and how this window looks." Style="{StaticResource Text.PageSubtitle}" />
+
+                    <TextBlock Text="Voice activation" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Enable Daxon" Description="Turn off and Daxon ignores the hotkey. The same as Pause in the tray menu.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding Enabled}" AutomationProperties.Name="Enable Daxon" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Hotkey" Description="Hold to talk, release to run the command. Custom shortcuts are not available yet.">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Style="{StaticResource KeyCap}"><TextBlock Text="Ctrl" FontWeight="Medium" /></Border>
+                                    <TextBlock Text="+" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextMuted}" />
+                                    <Border Style="{StaticResource KeyCap}" Margin="0"><TextBlock Text="Win" FontWeight="Medium" /></Border>
+                                </StackPanel>
+                            </c:SettingRow>
+                            <c:SettingRow Title="Keep listening after release" Description="A short tail so the end of your last word is not cut off.">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider Width="170" Minimum="0" Maximum="600" TickFrequency="50" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                            Value="{Binding ReleaseTailMs}" AutomationProperties.Name="Keep listening after release" />
+                                    <TextBlock Style="{StaticResource SliderValue}" Text="{Binding ReleaseTailMs, StringFormat={}{0} ms}" />
+                                </StackPanel>
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+
+                    <TextBlock Text="Appearance" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Theme" Description="The notch is always black, like a hardware notch. This sets the colours of this window.">
+                                <ComboBox Width="190" ItemsSource="{x:Static vm:SettingsViewModel.ThemeChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding Theme}" AutomationProperties.Name="Theme" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+
+                    <TextBlock Text="Reset" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Restore defaults" Description="Sets every option on every page back to its default. Your contacts and learned data are not touched.">
+                                <Button Content="Restore defaults…" Padding="14,6" Click="OnResetClicked" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Page: Notch -->
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=1}">
+                <StackPanel Style="{StaticResource PageColumn}">
+                    <TextBlock Text="Notch" Style="{StaticResource Text.PageTitle}" />
+                    <TextBlock Text="A small pill at the top centre of your screen shows what Daxon is doing: listening, the action it is running, and the result." Style="{StaticResource Text.PageSubtitle}" />
+
+                    <TextBlock Text="Preview" Style="{StaticResource Text.GroupTitle}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding NotchEnabled}" Value="False"><Setter Property="Opacity" Value="0.4" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
+
+                        <Border Background="{DynamicResource Brush.Stage}" CornerRadius="10" Height="104" ClipToBounds="True" BorderBrush="{DynamicResource Brush.CardBorder}" BorderThickness="1">
+                            <Grid>
+                                <Border Style="{StaticResource MockNotch}" Width="72" Height="6" CornerRadius="0,0,3,3"
+                                        Visibility="{Binding IdlePillVisible, Converter={StaticResource BoolToVisibility}}">
+                                    <Border.RenderTransform><ScaleTransform ScaleX="{Binding PreviewScale}" ScaleY="{Binding PreviewScale}" /></Border.RenderTransform>
+                                </Border>
+                                <TextBlock Text="Nothing shown until you speak" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,8,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Caption}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IdlePillVisible}" Value="False"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Text="At rest" Style="{StaticResource Text.Caption}" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,0,0,10" />
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Column="2" Background="{DynamicResource Brush.Stage}" CornerRadius="10" Height="104" ClipToBounds="True" BorderBrush="{DynamicResource Brush.CardBorder}" BorderThickness="1">
+                            <Grid>
+                                <Border Style="{StaticResource MockNotch}" Height="36" MinWidth="230" CornerRadius="0,0,18,18">
+                                    <Border.RenderTransform><ScaleTransform ScaleX="{Binding PreviewScale}" ScaleY="{Binding PreviewScale}" /></Border.RenderTransform>
+                                    <StackPanel Orientation="Horizontal" Margin="14,0,18,0" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Width="18" Margin="0,0,10,0">
+                                            <Rectangle Width="2.6" Height="8" RadiusX="1.3" RadiusY="1.3" Fill="#FF6CA8FF" Margin="0,0,2.4,0" />
+                                            <Rectangle Width="2.6" Height="15" RadiusX="1.3" RadiusY="1.3" Fill="#FF6CA8FF" Margin="0,0,2.4,0" />
+                                            <Rectangle Width="2.6" Height="11" RadiusX="1.3" RadiusY="1.3" Fill="#FF6CA8FF" Margin="0,0,2.4,0" />
+                                            <Rectangle Width="2.6" Height="6" RadiusX="1.3" RadiusY="1.3" Fill="#FF6CA8FF" />
+                                        </StackPanel>
+                                        <TextBlock Text="Opening" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" />
+                                        <TextBlock Text="Google Chrome" Margin="6,0,0,0" Foreground="#FFA1A1A1" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="In use" Style="{StaticResource Text.Caption}" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,0,0,10" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <TextBlock Text="Notch" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Show the notch" Description="Turn off for no on-screen feedback at all. Daxon keeps working and the tray icon stays.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding NotchEnabled}" AutomationProperties.Name="Show the notch" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="When idle" Description="How the notch looks between commands. It never takes clicks or focus.">
+                                <ComboBox Width="190" ItemsSource="{x:Static vm:SettingsViewModel.IdleChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding NotchIdle}" AutomationProperties.Name="When idle" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Size">
+                                <ComboBox Width="190" ItemsSource="{x:Static vm:SettingsViewModel.SizeChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding NotchSize}" AutomationProperties.Name="Size" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Display" Description="Which screen shows the notch when you have more than one.">
+                                <ComboBox Width="210" ItemsSource="{x:Static vm:SettingsViewModel.DisplayChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding NotchDisplay}" AutomationProperties.Name="Display" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+
+                    <TextBlock Text="What it shows" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Live transcript" Description="Show the words you are saying while you hold the hotkey.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ShowTranscript}" AutomationProperties.Name="Live transcript" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Action details" Description="Show what Daxon is doing, such as “Opening Google Chrome”. Off shows only “Working…” and “Done”; problems and questions always show.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ShowActions}" AutomationProperties.Name="Action details" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Microphone level" Description="Move the bars with your voice while listening.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ShowMicLevel}" AutomationProperties.Name="Microphone level" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Keep results visible for" Description="How long “Opened Chrome” or an error stays before the notch shrinks.">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider Width="170" Minimum="1" Maximum="10" TickFrequency="0.5" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                            Value="{Binding ResultSeconds}" AutomationProperties.Name="Keep results visible for" />
+                                    <TextBlock Style="{StaticResource SliderValue}" Text="{Binding ResultSeconds, StringFormat={}{0:0.0} s}" />
+                                </StackPanel>
+                            </c:SettingRow>
+                            <c:SettingRow Title="Animations" Description="Smooth resizing and moving indicators. Turn off to reduce motion.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding Animations}" AutomationProperties.Name="Animations" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Page: Speech -->
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=2}">
+                <StackPanel Style="{StaticResource PageColumn}">
+                    <TextBlock Text="Speech" Style="{StaticResource Text.PageTitle}" />
+                    <TextBlock Text="How Daxon turns your voice into text. Recognition runs entirely on this PC." Style="{StaticResource Text.PageSubtitle}" />
+
+                    <TextBlock Text="Recognition" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Speech model" Badge="Restart" Description="Automatic picks the most accurate English model installed (parakeet-unified, then v2). parakeet-110m is the light option: about 190 MB instead of 700 MB and twice as fast, as accurate when you speak close to the mic, weaker on quiet or distant speech. v3 is multilingual.">
+                                <ComboBox Width="210" ItemsSource="{Binding SpeechModels}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding SpeechModel}" AutomationProperties.Name="Speech model" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Live text while speaking" Description="Re-reads your speech every moment to show it in the notch. Turn off to use less CPU while you talk.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding LivePreview}" AutomationProperties.Name="Live text while speaking" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Favour names I use" Badge="Restart" Description="Helps the recogniser with app and contact names. Experimental: it can change ordinary words.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding NameHotwords}" AutomationProperties.Name="Favour names I use" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Boost quiet audio" Description="Raises quiet recordings before recognition. In testing it did not help, so it is off by default.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding BoostQuietAudio}" AutomationProperties.Name="Boost quiet audio" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+
+                    <TextBlock Text="Memory" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Unload the model after" Badge="Restart" Description="The speech model takes about 700 MB while loaded (190 MB for parakeet-110m) and nothing before the first use. After this long without use it is unloaded, and it loads again in about a second on the next hotkey press.">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider Width="170" Minimum="1" Maximum="60" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                            Value="{Binding UnloadAfterMinutes}" AutomationProperties.Name="Unload the model after" />
+                                    <TextBlock Style="{StaticResource SliderValue}" Text="{Binding UnloadAfterMinutes, StringFormat={}{0} min}" />
+                                </StackPanel>
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Page: Commands -->
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=3}">
+                <StackPanel Style="{StaticResource PageColumn}">
+                    <TextBlock Text="Commands" Style="{StaticResource Text.PageTitle}" />
+                    <TextBlock Text="Choose what Daxon may do. A command that is turned off is ignored, and the notch tells you why." Style="{StaticResource Text.PageSubtitle}" />
+
+                    <TextBlock Text="Allowed actions" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Open apps" Description="“Open Spotify”, “launch VS Code”. If the app is already running it is brought to the front.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding OpenApps}" AutomationProperties.Name="Open apps" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Close and quit apps" Description="“Close Chrome”, “close all browsers”. Apps still get the chance to ask you to save.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding CloseApps}" AutomationProperties.Name="Close and quit apps" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Force close" Description="Ends an app immediately, so unsaved work is lost. Daxon always asks you first.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ForceClose}" AutomationProperties.Name="Force close" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Search in Chrome" Description="“Search Chrome for best mechanical keyboard”.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ChromeSearch}" AutomationProperties.Name="Search in Chrome" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="WhatsApp" Description="Open a chat, pre-fill a message, or search. Daxon never sends a message by itself; you press Enter.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding WhatsApp}" AutomationProperties.Name="WhatsApp" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Windows settings and tools" Description="“Open power plan”, “open Wi-Fi settings”, “open Device Manager”.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding SystemSettings}" AutomationProperties.Name="Windows settings and tools" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+
+                    <TextBlock Text="Questions" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Answer by voice" Description="When Daxon asks “Close Cursor?” you can say yes or no. Off means keyboard only (Y or N).">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding VoiceAnswers}" AutomationProperties.Name="Answer by voice" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Wait for an answer" Description="After this long without an answer the question is cancelled.">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider Width="170" Minimum="5" Maximum="60" TickFrequency="5" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                            Value="{Binding AnswerTimeoutSeconds}" AutomationProperties.Name="Wait for an answer" />
+                                    <TextBlock Style="{StaticResource SliderValue}" Text="{Binding AnswerTimeoutSeconds, StringFormat={}{0} s}" />
+                                </StackPanel>
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+
+                    <TextBlock Text="Learning" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Remember nicknames I confirm" Description="When you confirm “Did you mean…?”, that spoken name works directly next time.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding LearnNicknames}" AutomationProperties.Name="Remember nicknames I confirm" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Prefer apps I use often" Description="Resolves a misheard name towards your usual apps, for example “close water” becomes WhatsApp.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding PreferFrequentApps}" AutomationProperties.Name="Prefer apps I use often" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Page: Command guide -->
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=4}">
+                <StackPanel Style="{StaticResource PageColumn}">
+                    <TextBlock Text="Command guide" Style="{StaticResource Text.PageTitle}" />
+                    <TextBlock Text="Everything Daxon understands. Search by name, or by what you want to do, such as “crash”, “uninstall” or “blurry text”. Say “open …” or “close …” in front of any name." Style="{StaticResource Text.PageSubtitle}" />
+
+                    <Grid Margin="0,22,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid>
+                            <TextBox x:Name="GuideSearch" Padding="10,8" FontSize="14" VerticalContentAlignment="Center"
+                                     Text="{Binding Guide.Query, UpdateSourceTrigger=PropertyChanged, Delay=120}"
+                                     AutomationProperties.Name="Search commands" KeyDown="OnGuideSearchKeyDown" />
+                            <TextBlock Text="Search commands, tools and settings…" IsHitTestVisible="False" Margin="12,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Brush.TextMuted}" FontSize="14">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text.Length, ElementName=GuideSearch}" Value="0">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                        <ComboBox Grid.Column="1" Width="170" Margin="10,0,0,0" ItemsSource="{x:Static vm:GuideViewModel.GroupChoices}"
+                                  SelectedItem="{Binding Guide.GroupFilter}" AutomationProperties.Name="Show only" />
+                    </Grid>
+                    <TextBlock Text="{Binding Guide.Summary}" Style="{StaticResource Text.Caption}" Margin="2,10,0,0" />
+
+                    <TextBlock Style="{StaticResource Text.Caption}" Margin="2,24,0,0" Visibility="{Binding Guide.NoResults, Converter={StaticResource BoolToVisibility}}"
+                               Text="Nothing matches. Try one word, or describe the problem instead of the name, for example “crash”, “slow” or “password”." />
+
+                    <ItemsControl ItemsSource="{Binding Guide.Sections}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}" Style="{StaticResource Text.GroupTitle}" />
+                                    <Border Style="{StaticResource Card}">
+                                        <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel>
+                                                        <Border BorderBrush="{DynamicResource Brush.Divider}" BorderThickness="0,1,0,0"
+                                                                Visibility="{Binding ShowDivider, Converter={StaticResource BoolToVisibility}}" />
+                                                        <StackPanel Margin="18,13,18,9">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" />
+                                                                <Border Style="{StaticResource Badge}" Margin="8,0,0,0" Visibility="{Binding ShowGroup, Converter={StaticResource BoolToVisibility}}">
+                                                                    <TextBlock Text="{Binding Group}" FontSize="11.5" Foreground="{DynamicResource Brush.BadgeText}" />
+                                                                </Border>
+                                                                <Border Style="{StaticResource Badge}" Margin="8,0,0,0" Visibility="{Binding IsOff, Converter={StaticResource BoolToVisibility}}">
+                                                                    <TextBlock Text="Turned off" FontSize="11.5" Foreground="{DynamicResource Brush.Warning}" />
+                                                                </Border>
+                                                            </StackPanel>
+                                                            <TextBlock Text="{Binding Description}" Style="{StaticResource Text.Caption}" Margin="0,3,0,0" />
+                                                            <ItemsControl ItemsSource="{Binding Examples}" Margin="0,9,0,0" Focusable="False">
+                                                                <ItemsControl.ItemsPanel>
+                                                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                                                </ItemsControl.ItemsPanel>
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate>
+                                                                        <Border Style="{StaticResource Badge}" Margin="0,0,6,6" Padding="9,3">
+                                                                            <TextBlock Text="{Binding StringFormat=“{0}”}" FontSize="12.5" Foreground="{DynamicResource Brush.Text}" />
+                                                                        </Border>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                            <TextBlock Text="{Binding AlsoSay}" Style="{StaticResource Text.Caption}" Margin="0,0,0,4" FontSize="12" Visibility="{Binding HasAlso, Converter={StaticResource BoolToVisibility}}"
+                                                                       Foreground="{DynamicResource Brush.TextMuted}" />
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Border>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Page: Privacy & data -->
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=5}">
+                <StackPanel Style="{StaticResource PageColumn}">
+                    <TextBlock Text="Privacy &amp; data" Style="{StaticResource Text.PageTitle}" />
+                    <TextBlock Text="Audio is processed in memory on this PC and is never uploaded. Daxon makes no cloud calls." Style="{StaticResource Text.PageSubtitle}" />
+
+                    <TextBlock Text="What Daxon keeps" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Remember app usage" Description="Counts how often you open or close each app, to resolve misheard names. Stored only on this PC.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding RememberUsage}" AutomationProperties.Name="Remember app usage" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="Save recordings for debugging" Description="Keeps your voice as .wav files on disk so recognition can be tested offline. Leave off unless you are troubleshooting.">
+                                <ComboBox Width="210" ItemsSource="{x:Static vm:SettingsViewModel.DebugAudioChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding DebugAudio}" AutomationProperties.Name="Save recordings for debugging" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+
+                    <TextBlock Text="Your data" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Settings and nicknames" Description="{x:Static vm:SettingsViewModel.RoamingFolder}">
+                                <Button Content="Open folder" Padding="14,6" Click="OnOpenRoamingClicked" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="App list, usage and learned processes" Description="{x:Static vm:SettingsViewModel.LocalFolder}">
+                                <Button Content="Open folder" Padding="14,6" Click="OnOpenLocalClicked" />
+                            </c:SettingRow>
+                            <c:SettingRow Title="WhatsApp contacts" Description="Names and phone numbers (with country code) used by “message Mom on WhatsApp”.">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Import .vcf" Padding="14,6" Margin="0,0,8,0" Click="OnImportContactsClicked" />
+                                    <Button Content="Edit contacts" Padding="14,6" Click="OnEditContactsClicked" />
+                                </StackPanel>
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Page: About -->
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=6}">
+                <StackPanel Style="{StaticResource PageColumn}">
+                    <TextBlock Text="About" Style="{StaticResource Text.PageTitle}" />
+                    <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                        <Image Source="{StaticResource Image.DaxonLogo}" Width="52" Height="52" />
+                        <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="Daxon" FontSize="18" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding Source={x:Static vm:SettingsViewModel.Version}, StringFormat=Voice assistant for Windows · version {0}}" Style="{StaticResource Text.Caption}" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <TextBlock Text="What you can say" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Open or switch to an app" Description="“Open Spotify” · “launch VS Code” · “open File Explorer”" />
+                            <c:SettingRow Title="Close or quit an app" Description="“Close Chrome” · “close all browsers” · “quit WhatsApp” · “force close Cursor”" />
+                            <c:SettingRow Title="Search the web" Description="“Search Chrome for best mechanical keyboard”" />
+                            <c:SettingRow Title="WhatsApp" Description="“Open WhatsApp chat with Mom” · “message Rahul on WhatsApp I'll be late”" />
+                            <c:SettingRow Title="Windows settings" Description="“Open power plan” · “open Wi-Fi settings” · “open Device Manager”" />
+                        </c:SettingsCard>
+                    </Border>
+
+                    <TextBlock Text="How to use it" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Hold Ctrl + Win and speak" Description="Release the keys to run the command. Tap Esc or press another key while holding to cancel." />
+                            <c:SettingRow Title="Tray icon" Description="Left-click opens these settings. Right-click for Pause and Quit." />
+                        </c:SettingsCard>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</Window>

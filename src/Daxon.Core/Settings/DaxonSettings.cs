@@ -1,0 +1,99 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Daxon.Core.Settings;
+
+public enum ThemeChoice { System, Light, Dark }
+public enum IdleStyle { Pill, Hidden }
+public enum NotchSize { Compact, Comfortable }
+public enum NotchDisplay { Primary, CursorDisplay }
+public enum DebugAudioMode { Off, Last, All }
+
+public sealed class GeneralSettings
+{
+    /// <summary>Master switch. Off means the hotkey does nothing (same as Pause in the tray menu).</summary>
+    public bool Enabled { get; set; } = true;
+    /// <summary>Keep recording this long after the keys come up so the end of the last word is not clipped.</summary>
+    public int ReleaseTailMs { get; set; } = 150;
+    public ThemeChoice Theme { get; set; } = ThemeChoice.System;
+}
+
+public sealed class NotchSettings
+{
+    public bool Enabled { get; set; } = true;
+    public IdleStyle Idle { get; set; } = IdleStyle.Pill;
+    public bool ShowTranscript { get; set; } = true;
+    public bool ShowActions { get; set; } = true;
+    public bool ShowMicLevel { get; set; } = true;
+    /// <summary>How long a result (done / failed) stays visible before the notch shrinks back.</summary>
+    public double ResultSeconds { get; set; } = 2.5;
+    public bool Animations { get; set; } = true;
+    public NotchSize Size { get; set; } = NotchSize.Comfortable;
+    public NotchDisplay Display { get; set; } = NotchDisplay.Primary;
+}
+
+public sealed class SpeechSettings
+{
+    /// <summary>"auto" picks the most accurate installed model (parakeet-unified, v2, v3, 110m); or a folder name under models/.</summary>
+    public string Model { get; set; } = "auto";
+    public bool LivePreview { get; set; } = true;
+    public bool NameHotwords { get; set; }
+    public bool BoostQuietAudio { get; set; }
+    /// <summary>Unload the speech model (about 700 MB; 190 MB for parakeet-110m) after this many idle minutes.</summary>
+    public int UnloadAfterMinutes { get; set; } = 5;
+}
+
+public sealed class CommandSettings
+{
+    public bool OpenApps { get; set; } = true;
+    public bool CloseApps { get; set; } = true;
+    public bool ForceClose { get; set; } = true;
+    public bool ChromeSearch { get; set; } = true;
+    public bool WhatsApp { get; set; } = true;
+    public bool SystemSettings { get; set; } = true;
+    /// <summary>Answer "did you mean...?" by saying yes or no. Off means keyboard only (Y / N).</summary>
+    public bool VoiceAnswers { get; set; } = true;
+    public int AnswerTimeoutSeconds { get; set; } = 20;
+    public bool LearnNicknames { get; set; } = true;
+    public bool PreferFrequentApps { get; set; } = true;
+}
+
+public sealed class PrivacySettings
+{
+    public DebugAudioMode DebugAudio { get; set; } = DebugAudioMode.Off;
+    public bool RememberUsage { get; set; } = true;
+}
+
+public sealed class DaxonSettings
+{
+    public int Version { get; set; } = 1;
+    public GeneralSettings General { get; set; } = new();
+    public NotchSettings Notch { get; set; } = new();
+    public SpeechSettings Speech { get; set; } = new();
+    public CommandSettings Commands { get; set; } = new();
+    public PrivacySettings Privacy { get; set; } = new();
+
+    /// <summary>Clamps values to the ranges the UI offers, so a hand-edited file cannot break the app.</summary>
+    public DaxonSettings Normalize()
+    {
+        General ??= new(); Notch ??= new(); Speech ??= new(); Commands ??= new(); Privacy ??= new();
+        General.ReleaseTailMs = Math.Clamp(General.ReleaseTailMs, 0, 600);
+        Notch.ResultSeconds = double.IsFinite(Notch.ResultSeconds) ? Math.Clamp(Notch.ResultSeconds, 1, 10) : 2.5;
+        Speech.Model = string.IsNullOrWhiteSpace(Speech.Model) ? "auto" : Speech.Model.Trim();
+        Speech.UnloadAfterMinutes = Math.Clamp(Speech.UnloadAfterMinutes, 1, 120);
+        Commands.AnswerTimeoutSeconds = Math.Clamp(Commands.AnswerTimeoutSeconds, 5, 120);
+        return this;
+    }
+
+    public static DaxonSettings Parse(string json)
+    {
+        try { return (JsonSerializer.Deserialize(json, DaxonSettingsJson.Default.DaxonSettings) ?? new()).Normalize(); }
+        catch (JsonException) { return new DaxonSettings(); } // damaged file: fall back to defaults
+    }
+
+    public string ToJson() => JsonSerializer.Serialize(this, DaxonSettingsJson.Default.DaxonSettings);
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true, ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true)]
+[JsonSerializable(typeof(DaxonSettings))]
+internal sealed partial class DaxonSettingsJson : JsonSerializerContext;

@@ -1,0 +1,53 @@
+# Security policy
+
+Daxon listens to your microphone while you hold a hotkey, installs a global keyboard hook, and can close apps and send WhatsApp messages on your behalf, so security reports are taken seriously. Thank you for reporting problems responsibly.
+
+## Supported versions
+
+| Version | Supported |
+| --- | --- |
+| The latest release and `main` | ✅ Security fixes go into the next release |
+| Anything older | ❌ Please update before reporting |
+
+Fixes are released as a new version rather than patched into old ones, so please update to the [latest release](https://github.com/Cosmos-0118/Daxon/releases/latest) first.
+
+## How to report a vulnerability
+
+**Please do not open a public issue, pull request or discussion for a security problem.**
+
+Report it privately through GitHub at [Security → Report a vulnerability](https://github.com/Cosmos-0118/Daxon/security/advisories/new). This keeps the report, the discussion and the fix in one private place.
+
+Please include:
+
+- The Daxon version (or commit) and how you got it (release ZIP or built from source).
+- Your Windows version and build.
+- What an attacker needs to start with (for example a standard account on the same PC, or a file they can place in `%APPDATA%\Daxon`) and what they gain.
+- Steps to reproduce, and a proof of concept if you have one.
+
+## What happens next
+
+You can expect an acknowledgement within a few days. The report is confirmed or declined with a reason, a fix is prepared in private, and the advisory is published with the release that contains it. You are credited unless you prefer not to be.
+
+## What is in scope
+
+- Daxon sending audio, transcripts, contacts or app lists anywhere. By design nothing leaves the PC.
+- A spoken or typed command doing something it should not: closing or force-closing without asking, or sending a WhatsApp message without the confirmation step.
+- The keyboard hook swallowing keys, or leaking keystrokes outside the hotkey chord logic.
+- Tampering with the learned data files (`%APPDATA%\Daxon`, `%LOCALAPPDATA%\Daxon`) leading to code execution.
+- The release package: a download that does not match `SHA256SUMS.txt` or its build attestation.
+
+## Verifying a download
+
+Each release carries `SHA256SUMS.txt` and a build attestation that records which workflow run produced the files:
+
+```powershell
+(Get-FileHash .\Daxon-<version>-win-x64.zip -Algorithm SHA256).Hash.ToLower()   # compare with SHA256SUMS.txt
+gh attestation verify .\Daxon-<version>-win-x64.zip --repo Cosmos-0118/Daxon
+```
+
+## Hardening notes
+
+- Speech recognition runs on the device with sherpa-onnx; no cloud service is called.
+- Local data stays under `%APPDATA%\Daxon` and `%LOCALAPPDATA%\Daxon`.
+- Closing an app by force, and sending a WhatsApp message, both need a spoken or typed yes first.
+- CI pins every GitHub Action to a commit SHA and runs CodeQL on every pull request and weekly.

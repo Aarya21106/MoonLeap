@@ -1,0 +1,133 @@
+# heard text<TAB>expected: verb|app:Name, verb|settings:Name, search|web, or none. Heard text = real recogniser output for the same clip at several playback speeds plus what the app heard live.
+Close file explor	close|app:File Explorer
+Close file explorer	close|app:File Explorer
+Close my experiment.	close|app:File Explorer
+Close Advanced Discordies	close|settings:Advanced Display Settings
+Close advanced discretions	close|settings:Advanced Display Settings
+Close advanced display settings	close|settings:Advanced Display Settings
+Close advanced display settings.	close|settings:Advanced Display Settings
+Close Discord Settings.	close|settings:Display Settings
+Close Display Settings.	close|settings:Display Settings
+Close display links	close|settings:Display Settings
+Close display settings	close|settings:Display Settings
+Close display settings.	close|settings:Display Settings
+Close displays	close|settings:Display Settings
+Closed Display Settings	close|settings:Display Settings
+Closed display settings	close|settings:Display Settings
+Rose discussive things.	close|settings:Display Settings
+Close Task Manager	close|settings:Task Manager
+Close task manager	close|settings:Task Manager
+Close taskman again	close|settings:Task Manager
+Close tasks manager.	close|settings:Task Manager
+As I can see Lord did not get recognized C L A U D E Open display settings	none
+As I can see law did not get recognized C L A U D E Open Display Settings	none
+As I can see law did not get recognized C L A U D E Open display settings	none
+As I can see law did not get recognized C L A U D E Open display settings.	none
+Okay, now we are going to test God slow stuff	none
+Okay, now we are going to test clods slow stuff	none
+Okay, now we are going to test plots slow stuff	none
+Okay, now we are going to test plots slow.	none
+Yes	none
+Yes.	none
+Open Discord	open|app:Discord
+Open Discord.	open|app:Discord
+Open File Explorer	open|app:File Explorer
+Open Gemini	open|app:Gemini
+Open Gemini.	open|app:Gemini
+Open Juvi	open|app:Gemini
+Open Chrome	open|app:Google Chrome
+Open Drum.	open|app:Google Chrome
+Open Opera	open|app:Opera GX Browser
+Open opera	open|app:Opera GX Browser
+Open Advanced Display Settings	open|settings:Advanced Display Settings
+Open displacities.	open|settings:Display Settings
+Open display cities.	open|settings:Display Settings
+Robert displays the kings.	open|settings:Display Settings
+Open Task Manager	open|settings:Task Manager
+Open task manager	open|settings:Task Manager
+Quit Okay.	quit|app:Opera GX Browser
+Quit Opera	quit|app:Opera GX Browser
+Quit Opera.	quit|app:Opera GX Browser
+Quit Popera.	quit|app:Opera GX Browser
+Quit opera	quit|app:Opera GX Browser
+Search for Tidy Window Inrome	search|web
+Search for tidy window in Chrome	search|web
+Search for tidy window in Rome	search|web
+Search for tidy window syndrome	search|web
+Close clot	close|app:Claude
+Close this card.	close|app:Discord
+Close file is square.	close|app:File Explorer
+Close Gemini	close|app:Gemini
+Claude Strobe.	close|app:Google Chrome
+Close Chrome.	close|app:Google Chrome
+Close Google Chrome.	close|app:Google Chrome
+Close Rome.	close|app:Google Chrome
+Close Microsoft Store	close|app:Microsoft Store
+Close terminal.	close|app:Terminal
+Close Visual Studio Code.	close|app:Visual Studio Code
+Close Advanced Display Settings	close|settings:Advanced Display Settings
+Claude's Bluetooth.	close|settings:Bluetooth Settings
+Close Bluetooth.	close|settings:Bluetooth Settings
+Close looted.	close|settings:Bluetooth Settings
+Claude didn't end.	close|settings:Date & Time Settings
+Close date and time.	close|settings:Date & Time Settings
+Close default tabs.	close|settings:Default Apps
+Claude's Divine Manager.	close|settings:Device Manager
+Claude's device manager.	close|settings:Device Manager
+Close Device Manager	close|settings:Device Manager
+Claude Display Settings	close|settings:Display Settings
+Close Display Settings	close|settings:Display Settings
+Claude in random variables.	close|settings:Environment Variables
+Close environment variables.	close|settings:Environment Variables
+Claude installed apps	close|settings:Installed Apps
+Claude installed apps.	close|settings:Installed Apps
+Claude installers.	close|settings:Installed Apps
+Close close installed apps	close|settings:Installed Apps
+Close power options.	close|settings:Power Options
+Close sound settings.	close|settings:Sound Settings
+Close startup.	close|settings:Startup Apps
+Claude Storage Settings	close|settings:Storage Settings
+Claude story studies	close|settings:Storage Settings
+Close Storage Settings	close|settings:Storage Settings
+Claude Swift.	close|settings:Wi-Fi Settings
+Close Wi-Fi.	close|settings:Wi-Fi Settings
+Close Windows Security	close|settings:Windows Security
+Close window separate.	close|settings:Windows Security
+Close windows update.	close|settings:Windows Update
+Close it	none
+Close it.	none
+I think that looks right.	none
+No.	none
+Okay, now we are going to test things.	none
+Open this one.	none
+What time is it?	none
+Open C L A U D E	open|app:Claude
+Open plot	open|app:Claude
+Open plot.	open|app:Claude
+Open Google Chrome.	open|app:Google Chrome
+Open Microsoft Store.	open|app:Microsoft Store
+Open opera.	open|app:Opera GX Browser
+Open terminal	open|app:Terminal
+Open Visual Studio Code.	open|app:Visual Studio Code
+Open WhatsApp	open|app:WhatsApp
+Open Advanced Discordings	open|settings:Advanced Display Settings
+Open Bluetooth.	open|settings:Bluetooth Settings
+Open date and time.	open|settings:Date & Time Settings
+Open default apps	open|settings:Default Apps
+Open Device Manager.	open|settings:Device Manager
+Open Display Settings.	open|settings:Display Settings
+Open and environment variables.	open|settings:Environment Variables
+Open installats	open|settings:Installed Apps
+Open power plan	open|settings:Power Options
+Open Sound Settings	open|settings:Sound Settings
+Open startup apps	open|settings:Startup Apps
+Open Store Settings	open|settings:Storage Settings
+Open Wi-Fi	open|settings:Wi-Fi Settings
+Open Windows Security.	open|settings:Windows Security
+Open Windows Update.	open|settings:Windows Update
+Quit Microsoft Store.	quit|app:Microsoft Store
+Quit to Ferra.	quit|app:Opera GX Browser
+Quit WhatsApp WhatsApp WhatsApp.	quit|app:WhatsApp
+Search Chrome for How to Fix a Flat Tire	search|web
+Search Chrome for best mechanical keyboards	search|web
+Search Chrome for weather in Delhi.	search|web

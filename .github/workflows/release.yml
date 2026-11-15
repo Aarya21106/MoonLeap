@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and attach to its release (for example v0.1.0)
+        required: true
+        type: string
+
+# Every job states its own permissions; nothing is granted at the workflow level.
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+# Actions are pinned to full commit SHAs, with the version they came from in the comment, so a moved tag cannot change what builds a
+# release. Dependabot (.github/dependabot.yml) moves the SHA and the comment together.
+#
+# The release carries the app only. Speech models are large and come from NVIDIA and the sherpa-onnx project, so they are not
+# bundled: docs/models.md explains how to add one.
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write # creates the release and attaches the files
+      id-token: write # signs the build provenance attestation
+      attestations: write # stores the attestation with the repository
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Read version from tag
+        shell: pwsh
+        run: |
+          if ($env:TAG -notmatch '^v(?<version>\d+\.\d+\.\d+)$') {
+            throw "Tag '$env:TAG' is not in the form v1.2.3."
+          }
+          "VERSION=$($Matches.version)" | Add-Content -Path $env:GITHUB_ENV
+      - name: Restore
+        run: dotnet restore Daxon.slnx
+      - name: Build
+        run: dotnet build Daxon.slnx -c Release --no-restore
+      - name: Test
+        # A test that hangs is named after five minutes (with a small dump of the test host) instead of the job timing out in silence.
+        shell: pwsh
+        run: |
+          dotnet test tests/Daxon.Core.Tests/Daxon.Core.Tests.csproj -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type mini --logger trx --results-directory artifacts/TestResults
+          if ($LASTEXITCODE -ne 0) { throw "Tests failed." }
+      - name: Keep the test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TestResults
+          path: artifacts/TestResults
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Publish the tray host (Native AOT)
+        shell: pwsh
+        run: |
+          dotnet publish src/Daxon.TrayHost/Daxon.TrayHost.csproj -c Release -r win-x64 "-p:Version=$env:VERSION" -o artifacts/package
+          if ($LASTEXITCODE -ne 0) { throw "Publishing the tray host failed." }
+      - name: Publish the settings app
+        # Framework-dependent, into the same folder: the host looks for Daxon.Settings.exe next to itself.
+        shell: pwsh
+        run: |
+          dotnet publish src/Daxon.Settings/Daxon.Settings.csproj -c Release -r win-x64 --self-contained false "-p:Version=$env:VERSION" -o artifacts/package
+          if ($LASTEXITCODE -ne 0) { throw "Publishing the settings app failed." }
+      - name: Check the package
+        shell: pwsh
+        run: |
+          foreach ($path in 'Daxon.TrayHost.exe', 'Daxon.Settings.exe') {
+            if (-not (Test-Path (Join-Path artifacts/package $path))) { throw "Missing from the package: $path" }
+          }
+          Copy-Item README.md, docs/models.md -Destination artifacts/package
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path artifacts/package/* -DestinationPath "artifacts/Daxon-$env:VERSION-win-x64.zip"
+      - name: Write checksums
+        # sha256sum format: lower-case hash, two spaces, file name; one line per file, LF line endings.
+        shell: pwsh
+        run: |
+          $files = "artifacts/Daxon-$env:VERSION-win-x64.zip"
+          $lines = foreach ($file in $files) { '{0}  {1}' -f (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path $file -Leaf) }
+          [IO.File]::WriteAllText((Join-Path (Get-Location) 'artifacts/SHA256SUMS.txt'), (($lines -join "`n") + "`n"))
+          Get-Content artifacts/SHA256SUMS.txt
+      - name: Attest the build provenance
+        # Records which workflow run, commit and runner made these files. Anyone can check a download with
+        #   gh attestation verify Daxon-<version>-win-x64.zip --repo Cosmos-0118/Daxon
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            artifacts/Daxon-*-win-x64.zip
+            artifacts/SHA256SUMS.txt
+      - name: Attach to the GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = "artifacts/Daxon-$env:VERSION-win-x64.zip", "artifacts/SHA256SUMS.txt"
+          # A release written by hand keeps its title and notes; only the files are added or replaced. --clobber lets a re-run for the
+          # same tag replace the files; the attestation above records which run made the copy that is live.
+          $exists = $false
+          try { gh release view $env:TAG *> $null; $exists = $LASTEXITCODE -eq 0 } catch { $exists = $false }
+          if ($exists) {
+            gh release upload $env:TAG @files --clobber
+          } else {
+            gh release create $env:TAG @files --title "Daxon $env:VERSION" --generate-notes --verify-tag
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Could not publish the release assets." }

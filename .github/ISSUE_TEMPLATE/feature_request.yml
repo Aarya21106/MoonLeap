@@ -1,0 +1,46 @@
+name: Feature request
+description: Suggest a new voice command or an improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Daxon stays small and fast on purpose (see the performance targets in the README), so explain the problem first.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of Daxon is this about?
+      options:
+        - A new voice command
+        - Speech recognition
+        - Understanding commands
+        - Hotkey
+        - Notch
+        - Settings app
+        - Install or updates
+        - Something else
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: What are you trying to do, and what happens today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like to happen?
+      description: For a new command, give example phrases you would say.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered

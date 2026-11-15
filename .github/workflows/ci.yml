@@ -1,0 +1,143 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Every job states its own permissions; nothing is granted at the workflow level.
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# What runs depends on what changed. The `plan` job looks at the changed files:
+#   - a pull request that only touches documentation, templates or the license skips the build, tests and AOT publish
+#   - a push to main and a manual run have no change list, so they run everything
+# Add a repository rule that requires the "CI result" job, not the individual jobs: jobs that were not needed are skipped,
+# and a skipped job is not a pass.
+#
+# Actions are pinned to full commit SHAs, with the version they came from in the comment, so a moved tag cannot change what runs here.
+# Dependabot (.github/dependabot.yml) moves the SHA and the comment together.
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.plan.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pull request's changed files come from a diff against its base, so the history is needed.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide what to run
+        id: plan
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          code=true
+          if [ "$EVENT" = "pull_request" ]; then
+            # Anything that is not clearly documentation or repository metadata counts as code, so an unknown path runs everything.
+            changed=$(git diff --name-only "$BASE" "$HEAD" | grep -Ev '^(docs/|\.github/(ISSUE_TEMPLATE/|pull_request_template\.md|dependabot\.yml|workflows/(codeql|release)\.yml)|LICENSE$|\.gitignore$|\.gitattributes$)|\.md$' || true)
+            if [ -z "$changed" ]; then code=false; fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Run build and tests: $code"
+
+  build-test:
+    name: Build and test
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore Daxon.slnx
+      - name: Build
+        # Warnings are errors (Directory.Build.props). This builds every project, including the WPF settings app and the tools.
+        run: dotnet build Daxon.slnx -c Release --no-restore
+      - name: Test
+        # The unit tests need no speech model and no microphone. A test that hangs is named after five minutes
+        # (with a small dump of the test host) instead of the job timing out in silence.
+        run: dotnet test tests/Daxon.Core.Tests/Daxon.Core.Tests.csproj -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type mini --logger trx --results-directory artifacts/TestResults
+      - name: Keep the test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TestResults
+          path: artifacts/TestResults
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    name: Native AOT publish
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Publish the tray host (Native AOT)
+        # Native AOT publishing is where trimming and AOT warnings show up, so a change that breaks it fails here and not at release time.
+        run: dotnet publish src/Daxon.TrayHost/Daxon.TrayHost.csproj -c Release -r win-x64 -o artifacts/publish/host
+      - name: Publish the settings app
+        run: dotnet publish src/Daxon.Settings/Daxon.Settings.csproj -c Release -r win-x64 --self-contained false -o artifacts/publish/settings
+      - name: Check the package
+        shell: pwsh
+        run: |
+          foreach ($path in 'host/Daxon.TrayHost.exe', 'settings/Daxon.Settings.exe') {
+            if (-not (Test-Path (Join-Path artifacts/publish $path))) { throw "Missing from the publish output: $path" }
+          }
+          $size = (Get-Item artifacts/publish/host/Daxon.TrayHost.exe).Length
+          Write-Host ("Daxon.TrayHost.exe: {0:N1} MB" -f ($size / 1MB))
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Daxon-publish-test
+          path: artifacts/publish
+          retention-days: 3
+
+  # The one job to require. It passes when every job that was needed passed, and when a job was skipped because nothing it covers changed.
+  result:
+    name: CI result
+    needs: [plan, build-test, publish]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check the jobs that ran
+        shell: pwsh
+        env:
+          RESULTS: ${{ toJson(needs) }}
+        run: |
+          $needs = $env:RESULTS | ConvertFrom-Json -AsHashtable
+          $bad = foreach ($job in $needs.Keys) { if ($needs[$job].result -notin 'success', 'skipped') { "$job`: $($needs[$job].result)" } }
+          # Nothing else can have been skipped unless the plan itself failed, and then nothing ran at all.
+          if ($needs.plan.result -ne 'success') { $bad = @($bad) + 'plan did not succeed' }
+          if ($bad) { $bad | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
+          $needs.Keys | Sort-Object | ForEach-Object { Write-Host ("{0,-12} {1}" -f $_, $needs[$_].result) }

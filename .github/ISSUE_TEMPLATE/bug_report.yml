@@ -1,0 +1,106 @@
+name: Bug report
+description: Something in Daxon does not work as it should.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem.
+
+        **Security problems:** do not report them here. Follow the [security policy](https://github.com/Cosmos-0118/Daxon/security/policy) instead.
+
+        Please search [existing issues](https://github.com/Cosmos-0118/Daxon/issues?q=is%3Aissue) first.
+
+  - type: input
+    id: version
+    attributes:
+      label: Daxon version
+      description: The release you downloaded, or the commit if you built from source.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-type
+    attributes:
+      label: How did you get it?
+      options:
+        - Release ZIP
+        - Built from source
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and build
+      description: Run `winver` to see it.
+      placeholder: "Windows 11 24H2, build 26100.2314"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did it happen?
+      options:
+        - Hotkey (Ctrl+Win)
+        - Speech recognition (it heard the wrong words)
+        - Understanding the command (it heard right but did the wrong thing)
+        - Opening or closing apps
+        - Windows settings shortcuts
+        - Chrome search
+        - WhatsApp
+        - Notch (the pill at the top of the screen)
+        - Settings app
+        - Starting, installing or the tray icon
+        - Somewhere else
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: Speech model
+      description: Settings → Speech → Model, or the folder name under `models/`.
+      placeholder: "parakeet-unified"
+
+  - type: textarea
+    id: utterance
+    attributes:
+      label: What did you say, and what did Daxon show?
+      description: The exact words if you can, and the text the notch displayed. `Daxon.TrayHost --say "<words>" --dry` shows what a phrase would do without acting.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Include the exact error text if there was one. Screenshots help; drag them into this box.
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else?
+      description: Microphone and headset, background noise, accent, whether it happens every time, and so on. Do not attach recordings or contact lists you want to keep private.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this has not been reported.
+          required: true
+        - label: I removed anything I do not want to be public from the text and screenshots.
+          required: true

@@ -1,11 +1,14 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows.Threading;
+using Daxon.Core.Models;
 using Daxon.Core.Nlu;
 using Daxon.Core.Settings;
 using Daxon.Platform.Windows.Settings;
+using Daxon.Settings.Models;
 
 namespace Daxon.Settings.ViewModels;
 
@@ -43,6 +46,8 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     private DateTime _lastSaveUtc = DateTime.MinValue;
     private int _pageIndex;
     private string _saveStatus = "All changes are saved automatically.";
+    private CancellationTokenSource? _installCts;
+    private ModelItem? _installing;
 
     public SettingsViewModel()
     {
@@ -51,7 +56,9 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _saveTimer.Tick += (_, _) => SaveNow();
         _store.Changed += loaded => _dispatcher.BeginInvoke(() => ReloadFrom(loaded));
-        SpeechModels = DiscoverModels();
+        foreach (var info in ModelCatalog.All) Models.Add(new ModelItem(info));
+        RefreshModels();
+        _ = Task.Run(() => ModelInstaller.CleanLeftovers(ModelLocations.UserRoot));
         Guide = new GuideViewModel(IsEnabled);
         PropertyChanged += (_, e) =>
         {
@@ -102,8 +109,13 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
 
     // ---- Speech ----
 
-    public IReadOnlyList<Choice> SpeechModels { get; }
-    public string SpeechModel { get => _s.Speech.Model; set => Set(_s.Speech.Model, value, v => _s.Speech.Model = v); }
+    public ObservableCollection<Choice> SpeechModels { get; } = [];
+    public ObservableCollection<ModelItem> Models { get; } = [];
+    // The combo box briefly reports null while its list is rebuilt after an install or uninstall; that must not reach settings.json.
+    public string? SpeechModel { get => _s.Speech.Model; set { if (value is not null) Set(_s.Speech.Model, value, v => _s.Speech.Model = v); } }
+    public bool NoModelInstalled => !Models.Any(m => m.Installed) && SpeechModels.Count <= 1;
+    public string ModelsFolder => ModelLocations.UserRoot;
+    public bool IsInstalling => _installing is not null;
     public bool LivePreview { get => _s.Speech.LivePreview; set => Set(_s.Speech.LivePreview, value, v => _s.Speech.LivePreview = v); }
     public bool NameHotwords { get => _s.Speech.NameHotwords; set => Set(_s.Speech.NameHotwords, value, v => _s.Speech.NameHotwords = v); }
     public bool BoostQuietAudio { get => _s.Speech.BoostQuietAudio; set => Set(_s.Speech.BoostQuietAudio, value, v => _s.Speech.BoostQuietAudio = v); }
@@ -170,19 +182,78 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
 
     // ---- plumbing ----
 
-    private static IReadOnlyList<Choice> DiscoverModels()
+    // ---- speech models ----
+
+    /// <summary>Re-reads which models are on disk and rebuilds the list the "Speech model" box offers.</summary>
+    private void RefreshModels()
     {
-        var list = new List<Choice> { new("Automatic (best installed)", "auto") };
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            var models = Path.Combine(dir.FullName, "models");
-            if (!Directory.Exists(models)) continue;
-            foreach (var model in Directory.EnumerateDirectories(models).Where(d => File.Exists(Path.Combine(d, "encoder.int8.onnx"))).Select(Path.GetFileName).Where(n => n is not null).Order())
-                list.Add(new Choice(model!, model!));
-            break;
-        }
-        return list;
+        var installed = ModelLocations.Installed(AppContext.BaseDirectory).ToDictionary(x => x.Id, x => x.Path, StringComparer.OrdinalIgnoreCase);
+        foreach (var item in Models) item.SetInstalled(installed.TryGetValue(item.Info.Id, out var path), path);
+
+        SpeechModels.Clear();
+        SpeechModels.Add(new Choice("Automatic (best installed)", "auto"));
+        foreach (var id in installed.Keys) SpeechModels.Add(new Choice(id, id));
+        Raise(nameof(SpeechModel)); // put the selection back after the list was rebuilt
+        Raise(nameof(NoModelInstalled));
     }
+
+    /// <summary>Downloads and installs a model. Errors are shown on the model's row; cancelling leaves nothing behind.</summary>
+    public async Task InstallModelAsync(ModelItem item)
+    {
+        if (_installing is not null) return;
+        _installing = item;
+        Raise(nameof(IsInstalling));
+        _installCts = new CancellationTokenSource();
+        item.ShowProgress("Starting…", 0, indeterminate: true);
+        var progress = new Progress<InstallProgress>(p =>
+        {
+            if (p.Phase == InstallPhase.Downloading)
+            {
+                var percent = p.BytesTotal > 0 ? 100.0 * p.BytesDone / p.BytesTotal : 0;
+                item.ShowProgress($"Downloading… {p.BytesDone >> 20} of {Math.Max(p.BytesTotal, 1) >> 20} MB", percent, indeterminate: p.BytesTotal <= 0);
+            }
+            else item.ShowProgress("Unpacking…", 100, indeterminate: true);
+        });
+        try
+        {
+            await ModelInstaller.InstallAsync(item.Info, progress, _installCts.Token);
+            item.ShowIdle("Installed. Daxon uses it from the next time it loads a model.");
+        }
+        catch (OperationCanceledException) { item.ShowIdle("Cancelled."); }
+        catch (ModelInstallException ex) { item.ShowIdle(ex.Message, isError: true); }
+        catch (Exception ex) { item.ShowIdle("Could not install: " + ex.Message, isError: true); }
+        finally
+        {
+            _installCts.Dispose();
+            _installCts = null;
+            _installing = null;
+            Raise(nameof(IsInstalling));
+            RefreshModels();
+        }
+    }
+
+    public void CancelInstall() => _installCts?.Cancel();
+
+    /// <summary>Removes a model from disk. Returns an error message for the user, or null when it worked.</summary>
+    public string? UninstallModel(ModelItem item)
+    {
+        try
+        {
+            ModelInstaller.Uninstall(item.Info.Id);
+            // Do not leave settings pointing at a model that is gone; Daxon would fall back to Automatic anyway.
+            if (string.Equals(_s.Speech.Model, item.Info.Id, StringComparison.OrdinalIgnoreCase)) SpeechModel = "auto";
+            item.ShowIdle();
+            RefreshModels();
+            return null;
+        }
+        catch (ModelInstallException ex)
+        {
+            item.ShowIdle(ex.Message, isError: true);
+            return ex.Message;
+        }
+    }
+
+    public void OpenModelsFolder() => OpenFolder(ModelLocations.UserRoot);
 
     private bool Set<T>(T current, T value, Action<T> apply, [CallerMemberName] string? name = null)
     {
@@ -230,6 +301,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
 
     public void Dispose()
     {
+        _installCts?.Cancel();
         if (_saveTimer.IsEnabled) SaveNow(); // do not lose the last change when the window closes
         _store.Dispose();
     }

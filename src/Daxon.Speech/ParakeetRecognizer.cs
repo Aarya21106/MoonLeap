@@ -10,7 +10,7 @@ namespace Daxon.Speech;
 /// </summary>
 public sealed class ParakeetRecognizer : IDisposable
 {
-    private readonly string _modelDir;
+    private readonly Func<string> _modelDir;
     private readonly TimeSpan _idleUnload;
     private readonly object _gate = new();
     private readonly Timer _idleTimer;
@@ -22,6 +22,10 @@ public sealed class ParakeetRecognizer : IDisposable
 
     /// <param name="hotwordPhrases">App and contact names the decoder should favour; read each time the model loads.</param>
     public ParakeetRecognizer(string modelDir, TimeSpan idleUnload, Func<IReadOnlyList<string>>? hotwordPhrases = null, float hotwordScore = 1.0f)
+        : this(() => modelDir, idleUnload, hotwordPhrases, hotwordScore) { }
+
+    /// <param name="modelDir">Asked each time the model loads, so a model installed or chosen later is used without restarting.</param>
+    public ParakeetRecognizer(Func<string> modelDir, TimeSpan idleUnload, Func<IReadOnlyList<string>>? hotwordPhrases = null, float hotwordScore = 1.0f)
     {
         _modelDir = modelDir;
         _idleUnload = idleUnload;
@@ -42,19 +46,21 @@ public sealed class ParakeetRecognizer : IDisposable
         {
             _idleTimer.Change(Timeout.Infinite, Timeout.Infinite);
             if (_recognizer is not null) return Task.CompletedTask;
+            if (_loading is { IsFaulted: true }) _loading = null; // e.g. the model was missing; try again now that it may be installed
             return _loading ??= Task.Run(Load);
         }
     }
 
     private void Load()
     {
+        var modelDir = _modelDir();
         var cfg = new OfflineRecognizerConfig();
         cfg.FeatConfig.SampleRate = 16000;
         cfg.FeatConfig.FeatureDim = 80;
-        cfg.ModelConfig.Transducer.Encoder = Path.Combine(_modelDir, "encoder.int8.onnx");
-        cfg.ModelConfig.Transducer.Decoder = Path.Combine(_modelDir, "decoder.int8.onnx");
-        cfg.ModelConfig.Transducer.Joiner = Path.Combine(_modelDir, "joiner.int8.onnx");
-        cfg.ModelConfig.Tokens = Path.Combine(_modelDir, "tokens.txt");
+        cfg.ModelConfig.Transducer.Encoder = Path.Combine(modelDir, "encoder.int8.onnx");
+        cfg.ModelConfig.Transducer.Decoder = Path.Combine(modelDir, "decoder.int8.onnx");
+        cfg.ModelConfig.Transducer.Joiner = Path.Combine(modelDir, "joiner.int8.onnx");
+        cfg.ModelConfig.Tokens = Path.Combine(modelDir, "tokens.txt");
         cfg.ModelConfig.ModelType = "nemo_transducer";
         cfg.ModelConfig.NumThreads = Math.Clamp(Environment.ProcessorCount / 2, 2, 6);
 

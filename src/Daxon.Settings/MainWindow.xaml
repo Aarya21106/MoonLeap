@@ -254,6 +254,59 @@
                     <TextBlock Text="Speech" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="How Daxon turns your voice into text. Recognition runs entirely on this PC." Style="{StaticResource Text.PageSubtitle}" />
 
+                    <TextBlock Text="Speech models" Style="{StaticResource Text.GroupTitle}" />
+                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,-4,0,10" Foreground="{DynamicResource Brush.Danger}"
+                               Visibility="{Binding NoModelInstalled, Converter={StaticResource BoolToVisibility}}"
+                               Text="No speech model is installed, so Daxon cannot hear you yet. Install one below." />
+                    <Border Style="{StaticResource Card}" ClipToBounds="True">
+                        <ItemsControl ItemsSource="{Binding Models}" Margin="0,-1,0,0" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{DynamicResource Brush.Divider}" BorderThickness="0,1,0,0" Padding="18,14">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Title}" FontWeight="Medium" Foreground="{DynamicResource Brush.Text}" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding Summary}" Style="{StaticResource Text.Caption}" Margin="0,3,0,0" />
+                                                <TextBlock Text="{Binding Facts}" Style="{StaticResource Text.Caption}" Margin="0,2,0,0" Foreground="{DynamicResource Brush.TextMuted}" />
+                                                <ProgressBar Height="4" Margin="0,8,0,0" Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}"
+                                                             IsIndeterminate="{Binding Indeterminate}" Foreground="{DynamicResource Brush.Accent}"
+                                                             Visibility="{Binding Busy, Converter={StaticResource BoolToVisibility}}" />
+                                                <TextBlock Text="{Binding Status}" Margin="0,6,0,0" FontSize="12.5" TextWrapping="Wrap">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Installed}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Success}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsError}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Width="100" Padding="14,6" VerticalAlignment="Center" Content="{Binding ActionLabel}"
+                                                    Click="OnModelActionClicked" AutomationProperties.Name="{Binding Title, StringFormat=Install or remove {0}}" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                        <c:SettingsCard>
+                            <c:SettingRow Title="Models folder" Description="{Binding ModelsFolder}">
+                                <Button Content="Open folder" Padding="14,6" Click="OnOpenModelsClicked" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+
                     <TextBlock Text="Recognition" Style="{StaticResource Text.GroupTitle}" />
                     <Border Style="{StaticResource Card}">
                         <c:SettingsCard>

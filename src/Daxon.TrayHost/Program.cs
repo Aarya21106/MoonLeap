@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Daxon.Core.Apps;
 using Daxon.Core.Audio;
 using Daxon.Core.Input;
+using Daxon.Core.Models;
 using Daxon.Core.Nlu;
 using Daxon.Core.Settings;
 using Daxon.Core.Ui;
@@ -709,18 +710,11 @@ if (typed is not null)
     return;
 }
 
-static string? TryFindModelDir(string name)
-{
-    for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-    {
-        var candidate = Path.Combine(dir.FullName, "models", name);
-        if (Directory.Exists(candidate)) return candidate;
-    }
-    return null;
-}
+// Models installed from Settings live under %LOCALAPPDATA%\Daxon\models; a models folder next to Daxon or above it works too.
+static string? TryFindModelDir(string name) => ModelLocations.Find(name, AppContext.BaseDirectory);
 
 static string FindModelDir(string name) =>
-    TryFindModelDir(name) ?? throw new DirectoryNotFoundException($"models/{name} not found above {AppContext.BaseDirectory}");
+    TryFindModelDir(name) ?? throw new DirectoryNotFoundException($"Speech model \"{name}\" is not installed. Install one in Settings > Speech.");
 
 static double Db(double linear) => linear <= 1e-9 ? -99 : 20 * Math.Log10(linear);
 
@@ -736,9 +730,14 @@ static void WriteWav(string path, List<float> samples)
 
 // Automatic prefers the most accurate English model that is installed. On our recordings (quiet, far-from-mic speech) the
 // unified English model beat v2, and v2 beat the multilingual v3; see docs/FINDINGS.md section 10.
-var wantedModel = Cfg().Speech.Model;
-var modelName = wantedModel != "auto" && TryFindModelDir(wantedModel) is not null ? wantedModel
-    : AutoModelOrder().FirstOrDefault(m => TryFindModelDir(m) is not null) ?? "parakeet-v2";
+// Chosen again each time the model loads, so installing or choosing a model in Settings needs no restart. Null: none installed.
+string? ResolveModelName()
+{
+    var wanted = Cfg().Speech.Model;
+    if (wanted != "auto" && TryFindModelDir(wanted) is not null) return wanted;
+    return AutoModelOrder().FirstOrDefault(m => TryFindModelDir(m) is not null)
+        ?? ModelLocations.Installed(AppContext.BaseDirectory).Select(m => m.Id).FirstOrDefault();
+}
 
 // A PC with little memory gets the 190 MB model first: the 0.6B ones need about 700 MB while you speak, and on a
 // machine that small Windows would be swapping other apps out to make room for them.
@@ -759,10 +758,11 @@ IReadOnlyList<string> HotwordPhrases() =>
         .Concat(processMap.Entries().Select(e => e.App))
         .Concat(LearnedAliases.Load().Targets())
         .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+bool settingsOpenedForModel = false;
 bool useHotwords = Environment.GetEnvironmentVariable("DAXON_HOTWORDS") == "1" || Cfg().Speech.NameHotwords;
-using var recognizer = new ParakeetRecognizer(FindModelDir(modelName), idleUnload: TimeSpan.FromMinutes(Cfg().Speech.UnloadAfterMinutes),
+using var recognizer = new ParakeetRecognizer(() => FindModelDir(ResolveModelName() ?? "none"), idleUnload: TimeSpan.FromMinutes(Cfg().Speech.UnloadAfterMinutes),
     hotwordPhrases: useHotwords ? HotwordPhrases : null);
-Console.WriteLine($"Speech model: {modelName}{(useHotwords ? " with name hotwords" : "")}");
+Console.WriteLine($"Speech model: {ResolveModelName() ?? "none installed (Settings > Speech)"}{(useHotwords ? " with name hotwords" : "")}");
 
 // Between commands the loaded model is handed back to Windows (see WorkingSet), a few seconds after the last transcription.
 // The next command pays about 35 ms to touch it again.
@@ -895,6 +895,13 @@ try
         {
             case ChordSignal.Started:
                 if (paused || !Cfg().General.Enabled) break; // paused from the tray or switched off in Settings
+                if (ResolveModelName() is null)
+                {
+                    // First run: there is nothing to listen with yet. Say so and open the page that installs one.
+                    notch.Show(NotchKind.Error, "No speech model", "Install one in Settings > Speech");
+                    if (!settingsOpenedForModel) { settingsOpenedForModel = true; SettingsApp.Open("Speech"); }
+                    break;
+                }
                 capturing = true;
                 lock (recordedLock) { recorded.Clear(); peak = 0; }
                 HoldTrim();

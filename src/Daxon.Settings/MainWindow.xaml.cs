@@ -41,6 +41,23 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    private async void OnModelActionClicked(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not ModelItem item) return;
+        if (item.Busy) { ViewModel.CancelInstall(); return; }
+        if (ViewModel.IsInstalling)
+        {
+            MessageBox.Show(this, "Another model is being installed. Wait for it to finish or cancel it first.", "Daxon");
+            return;
+        }
+        if (!item.Installed) { await ViewModel.InstallModelAsync(item); return; }
+
+        var answer = MessageBox.Show(this, $"Remove {item.Title} from this PC?\n\n{item.Location}\n\nYou can install it again later.", "Uninstall model", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+        if (answer == MessageBoxResult.OK) ViewModel.UninstallModel(item);
+    }
+
+    private void OnOpenModelsClicked(object sender, RoutedEventArgs e) => ViewModel.OpenModelsFolder();
+
     private void OnOpenRoamingClicked(object sender, RoutedEventArgs e) => ViewModel.OpenFolder(SettingsViewModel.RoamingFolder);
     private void OnOpenLocalClicked(object sender, RoutedEventArgs e) => ViewModel.OpenFolder(SettingsViewModel.LocalFolder);
     private void OnEditContactsClicked(object sender, RoutedEventArgs e) => ViewModel.EditContacts();

@@ -209,3 +209,13 @@ Method: `tests/Daxon.Core.Tests/Data/utterances.tsv` holds real recogniser outpu
 - **Nicknames are learned on the second identical confirmation** (`ConfirmationCounter`, `learned-pending.json`), and apply to settings pages. One fluke "yes" had made "this file" mean Discord.
 - **Models on 94 clips** (correct outright / after a question / missed, hotwords on): unified 74/10/7, v2 69/9/12, v3 67/8/15, 110m 60/12/20. The unified model stays the default. Boost strength 0.5 to 1.5 made no difference (default 1.0).
 - Remaining failures are mostly the recogniser not hearing the target ("Open plot" for Claude, "Close looted" for Close Bluetooth). With hotwords, "Open this one" was once heard as "Open Discord".
+
+## 11. In-app model install (2026-11-15)
+
+- Models are no longer a manual step: Settings → Speech lists the four catalog models with Install / Uninstall (`Daxon.Core/Models`, `Daxon.Settings/Models/ModelInstaller.cs`). Archives come from the sherpa-onnx `asr-models` release, hashes pinned from GitHub's asset digests. The `parakeet-unified` and `parakeet-110m` local copies were confirmed identical in file size to `...unified-en-0.6b-int8-non-streaming` and `...parakeet_tdt_transducer_110m-en-36000-int8` (the `tdt_ctc` 110M archive is a different model).
+- Installed models go to `%LOCALAPPDATA%\Daxon\models` so a release ZIP unpacked anywhere works; the old "models folder above the exe" lookup still works.
+- Unpacking uses Windows' own `tar.exe` (reads `.tar.bz2`), so no compression library was added.
+- The host resolves the model each time it loads (`ParakeetRecognizer` takes a `Func<string>`), starts with none installed, and on a press with no model shows an error in the notch and opens Settings → Speech once per session.
+- Uninstall renames the folder first; Windows refuses that while a file inside is open, so a model Daxon has loaded is never half-deleted (tested).
+- `.gitignore` had `models/`, which on Windows (case-insensitive) also ignored the new `Models/` source folders; it is now `/models/`.
+- Not done: resumable downloads, and the host does not yet notice an uninstall of the model it has loaded until it next loads.

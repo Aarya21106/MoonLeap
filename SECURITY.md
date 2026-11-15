@@ -30,7 +30,8 @@ You can expect an acknowledgement within a few days. The report is confirmed or 
 
 ## What is in scope
 
-- Daxon sending audio, transcripts, contacts or app lists anywhere. By design nothing leaves the PC.
+- Daxon sending audio, transcripts, contacts or app lists anywhere. By design nothing leaves the PC; the only network use is the model download you start in Settings.
+- The model installer: accepting a download whose SHA-256 does not match, writing outside `%LOCALAPPDATA%\Daxon\models`, or removing anything other than a model folder.
 - A spoken or typed command doing something it should not: closing or force-closing without asking, or sending a WhatsApp message without the confirmation step.
 - The keyboard hook swallowing keys, or leaking keystrokes outside the hotkey chord logic.
 - Tampering with the learned data files (`%APPDATA%\Daxon`, `%LOCALAPPDATA%\Daxon`) leading to code execution.
@@ -48,6 +49,7 @@ gh attestation verify .\Daxon-<version>-win-x64.zip --repo Cosmos-0118/Daxon
 ## Hardening notes
 
 - Speech recognition runs on the device with sherpa-onnx; no cloud service is called.
+- Models are downloaded only when you press Install, over HTTPS from the sherpa-onnx release, and used only if they match a SHA-256 pinned in the source.
 - Local data stays under `%APPDATA%\Daxon` and `%LOCALAPPDATA%\Daxon`.
 - Closing an app by force, and sending a WhatsApp message, both need a spoken or typed yes first.
 - CI pins every GitHub Action to a commit SHA and runs CodeQL on every pull request and weekly.

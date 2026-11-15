@@ -13,5 +13,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Local speech recognition with NVIDIA Parakeet models through sherpa-onnx, loaded on first use and unloaded when idle.
 - The notch: a native pill at the top of the screen that shows what Daxon heard and did.
 - A separate WPF settings app with light and dark themes.
+- Install and uninstall speech models from Settings → Speech: checksum-verified download with progress and cancel, kept in `%LOCALAPPDATA%\Daxon\models`. With no model installed, Daxon says so in the notch and opens that page. A newly installed or chosen model is used without restarting.
 - Learning from use: remembers confirmed aliases and prefers apps you open often when a name is misheard.
 - Continuous integration (build, tests, Native AOT publish), CodeQL, and a tag-triggered release workflow.

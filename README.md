@@ -37,12 +37,13 @@ Opening an app, closing a pile of browser windows or starting a WhatsApp message
 
 ## Get started
 
-**Windows 10 (version 2004) or later · x64.** You need a speech model, which is not bundled because it is large. Settings will install and uninstall models with a button (planned); until then see [`docs/models.md`](docs/models.md).
+**Windows 10 (version 2004) or later · x64.** The speech model is not bundled because it is large; you install the one you want from Settings.
 
 1. Download `Daxon-<version>-win-x64.zip` from [the latest release](https://github.com/Cosmos-0118/Daxon/releases/latest) and extract the whole archive into a folder.
 2. Install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). The settings app needs it; the tray host does not.
-3. Put a speech model in a `models` folder next to the executable ([how](docs/models.md)).
-4. Run `Daxon.TrayHost.exe`. Hold **Ctrl+Win**, speak, and release.
+3. Run `Daxon.TrayHost.exe` and hold **Ctrl+Win**. With no model yet, Daxon opens **Settings → Speech**: press **Install** next to a model (about 100 to 480 MB), wait for the download, then hold Ctrl+Win, speak and release.
+
+You can uninstall a model from the same page at any time. [`docs/models.md`](docs/models.md) lists the models and how they compare.
 
 Each release also carries `SHA256SUMS.txt` and a build attestation that records which workflow run produced the files. [Security → Verifying a download](SECURITY.md#verifying-a-download) shows how to check it.
 
@@ -82,7 +83,7 @@ Daxon.TrayHost.exe --list-running
 
 ## Privacy
 
-Everything stays on your PC.
+Everything stays on your PC. The only network use is the model download you start with **Install** in Settings; nothing you say is uploaded.
 
 | File | Content |
 | :-- | :-- |
@@ -92,6 +93,7 @@ Everything stays on your PC.
 | `%APPDATA%\Daxon\learned-aliases.json` | Names you confirmed |
 | `%APPDATA%\Daxon\contacts.json` | Your WhatsApp contacts |
 | `%APPDATA%\Daxon\settings.json` | Settings |
+| `%LOCALAPPDATA%\Daxon\models\` | Speech models you installed |
 
 Delete the folders to forget everything. Audio is not saved unless you set `DAXON_DEBUG_WAV=1`, which keeps the last utterance in `%TEMP%\daxon-last.wav` for debugging.
 

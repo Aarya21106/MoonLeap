@@ -17,7 +17,7 @@ You need:
 
 - **Windows 10 version 2004 or later, x64.** The hotkey, microphone, notch and settings app use Win32 and WPF, so Daxon only builds fully and runs on Windows.
 - **The [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).** The exact version and roll-forward policy are in [`global.json`](global.json).
-- **A speech model** to run the app (not to build it or run the tests). See [`docs/models.md`](docs/models.md).
+- **A speech model** to run the app (not to build it or run the tests). Run the app, hold Ctrl+Win, and Settings → Speech opens so you can press **Install**; see [`docs/models.md`](docs/models.md). A `models` folder at the repository root also works and is git-ignored.
 - **Visual Studio Build Tools with the "Desktop development with C++" workload**, only if you want to publish with Native AOT.
 
 ```powershell

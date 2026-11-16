@@ -26,6 +26,13 @@ public static class ContactResolver
             ranked.Where(m => m.Score >= CommandInterpreter.ConfirmThreshold && m.Score >= ranked[0].Score - NextGuessWindow).Take(3).Select(m => m.App).ToList());
     }
 
+    /// <summary>A saved contact name as it can be typed into WhatsApp's search box: letters, digits and name punctuation only (emoji and symbols dropped).</summary>
+    public static string SearchText(string displayName)
+    {
+        var kept = new string(displayName.Where(c => char.IsLetterOrDigit(c) || c is ' ' or '\'' or '.' or '_' or '-').ToArray());
+        return string.Join(' ', kept.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Trim();
+    }
+
     /// <summary>
     /// A reply to "Use contact X?" that is neither yes nor no but names a contact: "Ragul Class", or the whole command said again
     /// ("Send a message to Ragul Class"). It corrects the question, as "no, Ragul Class" does. Null when the reply names nobody.

@@ -98,3 +98,14 @@ ACTIVATEOPTIONS
 IsZoomed
 GetWindowRect
 MonitorFromWindow
+CUIAutomation
+IUIAutomation
+IUIAutomationElement
+IUIAutomationCondition
+IUIAutomationInvokePattern
+UIA_PATTERN_ID
+UIA_PROPERTY_ID
+UIA_CONTROLTYPE_ID
+TreeScope
+IUIAutomationElementArray
+SysFreeString

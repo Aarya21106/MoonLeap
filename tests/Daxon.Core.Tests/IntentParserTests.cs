@@ -117,6 +117,9 @@ public class IntentParserTests
     [Theory]
     [InlineData("search WhatsApp for invoice", "invoice")]
     [InlineData("Search for the invoice on WhatsApp.", "the invoice")]
+    [InlineData("Search WhatsApp", "")]
+    [InlineData("Search whatsapp.", "")]
+    [InlineData("search in WhatsApp", "")]
     public void ParsesWhatsAppSearch(string said, string query) =>
         Assert.Equal(query, Assert.IsType<WhatsAppSearchIntent>(IntentParser.Parse(said)).Query);
 
@@ -204,4 +207,16 @@ public class IntentParserTests
         Assert.Equal("Rahul", ContactResolver.Resolve("Rahool", contacts).Contact?.DisplayName);
         Assert.Equal(ContactResolution.NotFound, ContactResolver.Resolve("Zxqv", contacts).Kind);
     }
+}
+
+public class ContactSearchTextTests
+{
+    [Theory]
+    [InlineData("Priyan Class", "Priyan Class")]
+    [InlineData("Ammu Akka\U0001F929\U0001F929", "Ammu Akka")]
+    [InlineData("Mithun God? \U0001F970", "Mithun God")]
+    [InlineData("Guvaan ⚡", "Guvaan")]
+    [InlineData("Jayati. C. Banerjee Ma'am", "Jayati. C. Banerjee Ma'am")]
+    public void KeepsOnlyTypeableNameCharacters(string saved, string typed) =>
+        Assert.Equal(typed, Daxon.Core.Nlu.ContactResolver.SearchText(saved));
 }

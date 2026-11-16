@@ -14,16 +14,19 @@ public static partial class IntentParser
     private const string Num = @"(?<n>\d{1,2}|one|won|two|to|too|three|four|for|fore|five|six|seven|eight|nine|ten)";
     // "sec" for "second" and "fast"/"fist" for "first" are heard only in front of the word desktop.
     private const string Ord = @"(?<ord>first|fist|fast|1st|second|sec|2nd|third|3rd|fourth|4th|fifth|5th|last)";
+    // "D2", "D 2", "dee two": the spoken shorthand for "desktop 2". Digits or small number words only; "d to" would be too loose.
+    private const string DShort = @"(?:d|dee)\s?(?<n>[1-9]|one|two|three|four|five|six)";
     private const string Fresh = @"(?:new|fresh|blank)";
     private const string Place =
         @"(?:(?<new>(?:(?:an?|another)\s+)?" + Fresh + @"\s+" + Any + @"|another\s+" + Any + @")"
         + @"|(?:the\s+)?(?<rel>next|previous|other|last)\s+" + Any
         + @"|(?:the\s+)?" + Ord + @"\s+" + Desk
-        + @"|" + Desk + @"\s+(?:number\s+)?" + Num + ")";
+        + @"|" + Desk + @"\s+(?:number\s+)?" + Num
+        + @"|" + DShort + ")";
     private const string GoVerb = @"(?:(?:switch|go|jump|change|move|come|flip|head)(?:\s+(?:over|back))?\s+to|take me to|bring me to|back to|show(?: me)?|open)";
     private const string Prep = @"(?:to|on|onto|in|into)";
 
-    [GeneratedRegex(@"^(?:close|remove|delete|get rid of|drop)\s+(?:(?:the\s+)?(?<cur>this|current)\s+" + Desk + @"|(?:the\s+)?" + Ord + @"\s+" + Desk + @"|" + Desk + @"\s+(?:number\s+)?" + Num + ")$", Opt)]
+    [GeneratedRegex(@"^(?:close|remove|delete|get rid of|drop)\s+(?:(?:the\s+)?(?<cur>this|current)\s+" + Desk + @"|(?:the\s+)?" + Ord + @"\s+" + Desk + @"|" + Desk + @"\s+(?:number\s+)?" + Num + @"|" + DShort + ")$", Opt)]
     private static partial Regex CloseDesktop();
 
     // "create a new desktop", "add desktop", "another desktop", "give me a fresh desktop", "new workspace". Open/start/another/give-me need "a", "another" or "new" so "open desktop" is not one.
@@ -38,7 +41,7 @@ public static partial class IntentParser
         + @"|" + Desk + @"\s+(?:number\s+)?" + Num
         + @"|" + Desk + @"\s+(?<lr>left|right)"
         + @"|(?:the\s+)?(?<lr2>left|right)\s+" + Desk
-        + @"|(?:d|dee)\s?(?<n>[1-9]))$", Opt)]
+        + @"|" + DShort + ")$", Opt)]
     private static partial Regex GoDesktop();
 
     // "go to the second one", "take me to the last one": the ordinal alone needs an explicit go verb.

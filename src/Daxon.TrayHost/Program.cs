@@ -82,6 +82,30 @@ IReadOnlyList<AppEntry> RunningAll() => RunningApps.Snapshot(processMap, catalog
 DateTime chatDraftAt = DateTime.MinValue;
 bool ChatDraftPending() => DateTime.UtcNow - chatDraftAt < TimeSpan.FromMinutes(2) && WhatsAppBridge.IsFocused;
 
+// After a bare "search WhatsApp" the next short utterance is a name for the search box. The recogniser has never heard these names
+// (they are not boosted, on purpose), so the words are matched against the saved contacts by sound and the contact's own spelling is typed.
+DateTime nameSearchAt = DateTime.MinValue;
+bool NameSearchPending() => DateTime.UtcNow - nameSearchAt < TimeSpan.FromSeconds(30) && WhatsAppBridge.IsFocused;
+
+async Task<bool> TryTypeSearchNameAsync(string transcript)
+{
+    var spoken = transcript.Trim().TrimEnd('.', ',', '!', '?', ' ');
+    int words = spoken.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+    if (words is < 1 or > 5 || CommandParser.Parse(transcript) is not null) return false;
+    if (IntentParser.Parse(transcript) is not (null or WhatsAppLooseIntent)) return false;
+
+    var contacts = ContactStore.Load();
+    var resolved = contacts.Count == 0 ? null : ContactResolver.Resolve(spoken, contacts);
+    var text = resolved is { Kind: not ContactResolution.NotFound, Contact: { } best } ? ContactResolver.SearchText(best.DisplayName) : spoken;
+    if (text.Length == 0) text = spoken;
+    Console.WriteLine(text == spoken ? $"  -> type in WhatsApp search: \"{text}\"" : $"  -> type in WhatsApp search: \"{text}\" (heard \"{spoken}\")");
+    if (dry) return true;
+    await Task.Run(() => KeyboardInjector.TypeText(text));
+    nameSearchAt = DateTime.MinValue;
+    notch.Show(NotchKind.Success, "Searched WhatsApp", text);
+    return true;
+}
+
 /// <summary>Plain speech while a WhatsApp chat is in front: type it into the message box. Returns false when this does not apply.</summary>
 async Task<bool> TryTypeInChatAsync(string transcript)
 {
@@ -112,6 +136,8 @@ async Task HandleAsync(string transcript)
         chatDraftAt = DateTime.MinValue;
         return;
     }
+
+    if (NameSearchPending() && await TryTypeSearchNameAsync(transcript)) return;
 
     switch (IntentParser.Parse(transcript))
     {
@@ -148,6 +174,7 @@ async Task HandleAsync(string transcript)
                 Console.WriteLine("  WhatsApp did not come to the front, so nothing was typed.");
                 notch.Show(NotchKind.Warning, "Nothing typed", "WhatsApp did not come to the front");
             }
+            else if (find.Query.Length == 0) { nameSearchAt = DateTime.UtcNow; notch.Show(NotchKind.Success, "WhatsApp search", "Say the name"); }
             else notch.Show(NotchKind.Success, "Searched WhatsApp", find.Query);
             break;
 
@@ -920,40 +947,76 @@ async Task CallWhatsAppAsync(string spokenName, bool video)
     var kind = video ? "video call" : "call";
     var contacts = ContactStore.Load();
     var resolved = contacts.Count == 0 ? null : ContactResolver.Resolve(spokenName, contacts);
-    if (resolved is null || resolved.Kind == ContactResolution.NotFound)
+    AppEntry? contact = null; // null: not in contacts.json, so WhatsApp's own search finds the chat and the call button is pressed there
+    if (resolved is not null && resolved.Kind != ContactResolution.NotFound)
     {
-        Console.WriteLine($"  -> NotFound: no saved contact sounds like \"{spokenName}\" (calls need a number in contacts.json)");
-        notch.Show(NotchKind.Error, "No such contact", NotchPolicy.TailForDisplay(spokenName, 40));
+        contact = await ConfirmContactAsync(resolved, contacts);
+        if (contact is null) return;
+    }
+    var who = contact?.DisplayName ?? spokenName;
+
+    var waApp = AppMatcher.Rank("whatsapp", catalog.Apps).FirstOrDefault(m => m.Score >= CommandInterpreter.ExecuteThreshold)?.App;
+    if (waApp is null)
+    {
+        Console.WriteLine("  WhatsApp is not installed.");
+        notch.Show(NotchKind.Error, "WhatsApp not found", "It does not seem to be installed");
         return;
     }
-    var contact = await ConfirmContactAsync(resolved, contacts);
-    if (contact is null) return;
 
-    if (!dry && !WhatsAppBridge.CallsGoToWhatsApp(video))
-    {
-        Console.WriteLine($"  Windows is not set to open WhatsApp for {kind}s, so nothing was started.");
-        notch.Show(NotchKind.Error, "Can't start the call", "Windows does not send calls to WhatsApp");
-        return;
-    }
-
-    Console.WriteLine($"  -> WhatsApp {kind} to {contact.DisplayName}");
-    notch.Show(NotchKind.Working, "WhatsApp", $"Opening {contact.DisplayName}");
+    Console.WriteLine($"  -> WhatsApp {kind} to {who}{(contact is null ? " (by search)" : "")}");
+    notch.Show(NotchKind.Working, "WhatsApp", $"Opening {who}");
     if (dry) return;
-    WhatsAppBridge.OpenChat(contact.Id); // so you can see who you are about to ring
-    await Task.Delay(1200);
 
-    if (!await AskAsync($"{kind} {contact.DisplayName} on WhatsApp?", sticky: true))
+    // Open the chat and wait for the header to name it, so the call button pressed later belongs to this person.
+    var before = WhatsAppBridge.OpenChatName();
+    if (contact is not null) WhatsAppBridge.OpenChat(contact.Id);
+    else if (!await WhatsAppBridge.OpenByNameAsync(waApp, spokenName))
+    {
+        Console.WriteLine("  WhatsApp did not come to the front, so nothing was started.");
+        notch.Show(NotchKind.Warning, "Call not started", "WhatsApp did not come to the front");
+        return;
+    }
+    var chat = await WhatsAppBridge.WaitForChatAsync(before, shown =>
+        shown.Contains(who, StringComparison.OrdinalIgnoreCase) || who.Contains(shown, StringComparison.OrdinalIgnoreCase)
+        || (contact is not null && shown.Replace(" ", "").Replace("-", "").Contains(contact.Id.TrimStart('+'), StringComparison.Ordinal)));
+
+    // The link is the fallback only, and needs a number.
+    bool CanUseLink() => contact is not null && WhatsAppBridge.CallsGoToWhatsApp(video);
+
+    if (chat is null && !CanUseLink())
+    {
+        Console.WriteLine("  Could not tell which chat is open, so nothing was started.");
+        notch.Show(NotchKind.Error, "Can't start the call", "Could not confirm the chat");
+        return;
+    }
+
+    if (!await AskAsync($"{kind} {chat ?? who} on WhatsApp?", sticky: true))
     {
         Console.WriteLine("  Call cancelled.");
         notch.Show(NotchKind.Idle);
         return;
     }
-    if (WhatsAppBridge.StartCall(contact.Id, video))
+
+    var result = chat is null ? WhatsAppBridge.CallResult.NoButton : await WhatsAppBridge.PlaceCallAsync(waApp, chat, video);
+    if (result == WhatsAppBridge.CallResult.WrongChat)
     {
-        Console.WriteLine($"  Calling {contact.DisplayName}.");
-        notch.Show(NotchKind.Success, video ? "Video calling" : "Calling", contact.DisplayName);
+        Console.WriteLine("  The open chat changed, so nothing was started.");
+        notch.Show(NotchKind.Warning, "Call not started", "The open chat changed");
+        return;
     }
-    else notch.Show(NotchKind.Error, "Can't start the call", "Windows does not send calls to WhatsApp");
+    if (result == WhatsAppBridge.CallResult.NoButton)
+    {
+        if (!CanUseLink())
+        {
+            notch.Show(NotchKind.Error, "Can't start the call", "No call button found in WhatsApp");
+            return;
+        }
+        Console.WriteLine("  No call button found; using the Windows call link.");
+        if (!WhatsAppBridge.StartCall(contact!.Id, video)) { notch.Show(NotchKind.Error, "Can't start the call", "Windows does not send calls to WhatsApp"); return; }
+        await WhatsAppBridge.DismissCallDialogAsync(); // the link raises WhatsApp's own Call / Cancel prompt
+    }
+    Console.WriteLine($"  Calling {who}.");
+    notch.Show(NotchKind.Success, video ? "Video calling" : "Calling", who);
 }
 
 /// <summary>"Send a message to X": open the chat, listen for the words, put them in the box, ask, then send.</summary>

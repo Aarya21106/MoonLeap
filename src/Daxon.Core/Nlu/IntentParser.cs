@@ -103,6 +103,10 @@ public static partial class IntentParser
     [GeneratedRegex(@"^(?:search|find|look up)\s+(?:for\s+)?(?<q>.+?)\s+(?:on|in)\s+whats\s?app$", Opt)]
     private static partial Regex SearchForOnWhatsApp();
 
+    // "search WhatsApp", "search in WhatsApp": no words yet, so open WhatsApp's search box and leave it empty.
+    [GeneratedRegex(@"^(?:search|find)\s+(?:(?:on|in)\s+)?whats\s?app$", Opt)]
+    private static partial Regex SearchWhatsAppBare();
+
     // "open Chrome and search for YouTube"
     [GeneratedRegex(@"^(?:open|launch|start)\s+(?:google\s+)?chrome\s+(?:and|then)\s+(?:search|google|look up)\s+(?:for\s+)?(?<q>.+)$", Opt)]
     private static partial Regex OpenChromeAndSearch();
@@ -153,6 +157,7 @@ public static partial class IntentParser
         if (Match(ChatOnWhatsApp(), raw) is { } c2) return new WhatsAppChatIntent(Name(c2, "c"));
         if (Match(SearchWhatsApp(), raw) is { } w1) return new WhatsAppSearchIntent(Name(w1, "q"));
         if (Match(SearchForOnWhatsApp(), raw) is { } w2) return new WhatsAppSearchIntent(Name(w2, "q"));
+        if (Match(SearchWhatsAppBare(), raw) is not null) return new WhatsAppSearchIntent("");
 
         foreach (var rx in new[] { OpenChromeAndSearch(), SearchChromeFor(), SearchForOnChrome(), SearchGeneric() })
             if (Match(rx, raw) is { } s && !(rx == SearchGeneric() && SearchesSomewhereElse().IsMatch(Name(s, "q")))) return new WebSearchIntent(Name(s, "q"));

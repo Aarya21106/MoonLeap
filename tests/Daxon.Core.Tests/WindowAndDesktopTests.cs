@@ -64,6 +64,9 @@ public class WindowAndDesktopTests
     [InlineData("next desktop", DesktopAction.Go, DesktopWhere.Next, 0)]
     [InlineData("switch to the previous desktop", DesktopAction.Go, DesktopWhere.Previous, 0)]
     [InlineData("go to desktop 2", DesktopAction.Go, DesktopWhere.Number, 2)]
+    [InlineData("D2", DesktopAction.Go, DesktopWhere.Number, 2)]
+    [InlineData("go to D 3", DesktopAction.Go, DesktopWhere.Number, 3)]
+    [InlineData("Close D2.", DesktopAction.Close, DesktopWhere.Number, 2)]
     [InlineData("go to desktop two", DesktopAction.Go, DesktopWhere.Number, 2)]
     [InlineData("go to desktop to", DesktopAction.Go, DesktopWhere.Number, 2)]      // "two" heard as "to"
     [InlineData("switch to desktop for", DesktopAction.Go, DesktopWhere.Number, 4)] // "four" heard as "for"
@@ -79,6 +82,8 @@ public class WindowAndDesktopTests
 
     [Theory]
     [InlineData("move chrome to desktop 2", "chrome", DesktopWhere.Number, 2)]
+    [InlineData("Move VS Code to D2.", "VS Code", DesktopWhere.Number, 2)]
+    [InlineData("send chrome to d1", "chrome", DesktopWhere.Number, 1)]
     [InlineData("send Chrome to desktop two", "Chrome", DesktopWhere.Number, 2)]
     [InlineData("move spotify to a new desktop", "spotify", DesktopWhere.New, 0)]
     [InlineData("move chrome to the next desktop", "chrome", DesktopWhere.Next, 0)]
@@ -95,6 +100,7 @@ public class WindowAndDesktopTests
     [Theory]
     [InlineData("open notepad on a new desktop", "notepad", DesktopWhere.New, 0)]
     [InlineData("open Notepad on desktop 2", "Notepad", DesktopWhere.Number, 2)]
+    [InlineData("Open VS Code in D2.", "VS Code", DesktopWhere.Number, 2)]
     [InlineData("launch chrome in desktop three", "chrome", DesktopWhere.Number, 3)]
     public void ParsesOpeningAnAppOnADesktop(string said, string app, DesktopWhere where, int number)
     {

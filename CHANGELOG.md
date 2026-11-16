@@ -16,3 +16,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Install and uninstall speech models from Settings → Speech: checksum-verified download with progress and cancel, kept in `%LOCALAPPDATA%\Daxon\models`. With no model installed, Daxon says so in the notch and opens that page. A newly installed or chosen model is used without restarting.
 - Learning from use: remembers confirmed aliases and prefers apps you open often when a name is misheard.
 - Continuous integration (build, tests, Native AOT publish), CodeQL, and a tag-triggered release workflow.
+
+### Fixed
+
+- A quick "yes" or "no" is no longer lost: recording continues after the keys come up until the word has ended, and while a question waits the microphone is already open, so the reply is caught from its first sound.
+- The notch no longer spins on "Understanding" when nothing was heard. It says so ("Didn't catch that", or "No sound from the microphone"), and an open question comes back on screen with a hint instead of vanishing after a short, aborted or unclear press.
+- Commands spoken in quick succession are all heard and run in order. A press during the previous transcription was dropped before; a press right after a release cut into the previous recording.
+- Ctrl can stay down while Win is tapped again (or the other way round) to start the next command.
+- A question or a message prompt no longer times out while you are still speaking the reply.
+- A missing or unplugged microphone, or a speech model that fails to load, shows an error in the notch; before, it ended the listening loop until Daxon was restarted.
+- A bare "yes" with no question open is reported as such instead of being run as a command.
+- "Open" no longer makes the next spoken command wait for the first app's window.

@@ -1,6 +1,6 @@
 # Security policy
 
-Daxon listens to your microphone while you hold a hotkey, installs a global keyboard hook, and can close apps and send WhatsApp messages on your behalf, so security reports are taken seriously. Thank you for reporting problems responsibly.
+Daxon listens to your microphone while you hold a hotkey (the microphone stays open for about three seconds afterwards and while a yes/no question is waiting, so a quick reply is not clipped; only the last 0.3 s before a press is kept, in memory, and nothing is transcribed unless the hotkey is held), installs a global keyboard hook, and can close apps and send WhatsApp messages on your behalf, so security reports are taken seriously. Thank you for reporting problems responsibly.
 
 ## Supported versions
 

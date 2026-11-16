@@ -33,6 +33,18 @@ public class CloseResolutionTests
         Assert.Equal(expected, ConfirmationParser.Parse(said));
 
     [Theory]
+    [InlineData("Yes.", true)]
+    [InlineData("no no", true)]
+    [InlineData("Okay, sure", true)]
+    [InlineData("stop", true)]
+    [InlineData("stop Spotify", false)] // a command that happens to start with a no-word
+    [InlineData("send it", false)]
+    [InlineData("close chrome", false)]
+    [InlineData("", false)]
+    public void TellsAStrayAnswerFromACommand(string said, bool bare) =>
+        Assert.Equal(bare, ConfirmationParser.IsBareAnswer(said));
+
+    [Theory]
     [InlineData("Close what's up.")]      // real mishearings of "WhatsApp" from the session logs
     [InlineData("Close watch up.")]
     public void ClosesTheRunningAppForCommonMishearings(string said)

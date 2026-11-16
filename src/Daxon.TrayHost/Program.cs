@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Threading.Channels;
 using Daxon.Core.Apps;
 using Daxon.Core.Audio;
 using Daxon.Core.Input;
@@ -38,7 +39,7 @@ string? typed = sayIndex >= 0 && sayIndex + 1 < args.Length ? args[sayIndex + 1]
 // Settings live in %APPDATA%\Daxon\settings.json (edited by Daxon.Settings.exe) and are re-read whenever the file changes.
 using var settingsStore = SettingsStore.OpenAndWatch();
 DaxonSettings Cfg() => settingsStore.Current;
-INotch notch = NullNotch.Instance; // the real notch is created in push-to-talk mode below
+var notch = new NotchDirector(); // the real notch is attached in push-to-talk mode below
 bool paused = false;
 
 // Voice confirmation: a command that needs a yes/no registers a pending answer; the next utterance (or a Y/N key) resolves it.
@@ -49,7 +50,14 @@ bool pendingCorrectable = false;      // "no, Julian Glass" names the right cont
 string? pendingCorrection = null;
 TaskCompletionSource<string>? pendingDictation = null; // the next utterance is message text, not a command
 LowLevelHotkeyHook? answerHook = null; // set once the keyboard hook exists; lets Y / N answer from any app
-var commandGate = new SemaphoreSlim(1, 1); // one command at a time, so a question and the next utterance cannot collide
+PushToTalkRecorder? recorder = null;   // set once the microphone exists
+// Commands run one at a time, in the order they were spoken, so a question and the next utterance cannot collide.
+var commands = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
+int commandsInFlight = 0;              // running plus waiting
+int voiceInFlight = 0;                 // presses being recorded, plus recordings not yet turned into text and routed
+bool OthersWaiting() => Volatile.Read(ref commandsInFlight) > 1;
+// Nothing being recorded, read or run: whatever the notch shows now is final, so it must not be a spinner.
+void SettleIfIdle() { if (Volatile.Read(ref commandsInFlight) == 0 && Volatile.Read(ref voiceInFlight) == 0) notch.Settle(); }
 var usage = UsageStore.Load();
 
 var loadTimer = Stopwatch.StartNew();
@@ -343,14 +351,27 @@ async Task ExecuteAsync(CommandVerb verb, IReadOnlyList<AppEntry> apps)
 
                 // Report success only once a window really appears.
                 bool shown = false;
-                for (int i = 0; i < 12 && !shown; i++)
+                // Another command is already waiting: do not make it sit through this app's start-up.
+                for (int i = 0; i < 12 && !shown && !OthersWaiting(); i++)
                 {
                     await Task.Delay(500);
                     shown = Running().Any(r => r.DisplayName.Equals(app.DisplayName, StringComparison.OrdinalIgnoreCase));
                 }
-                Console.WriteLine(shown ? $"  opened {app.DisplayName}" : $"  launched {app.DisplayName}, but no window has appeared yet");
-                if (shown) notch.Show(NotchKind.Success, "Opened", app.DisplayName);
-                else notch.Show(NotchKind.Warning, "Launched", $"{app.DisplayName} · no window yet");
+                if (shown)
+                {
+                    Console.WriteLine($"  opened {app.DisplayName}");
+                    notch.Show(NotchKind.Success, "Opened", app.DisplayName);
+                }
+                else if (OthersWaiting())
+                {
+                    Console.WriteLine($"  launched {app.DisplayName} (moving on to the next command)");
+                    notch.Show(NotchKind.Success, "Launched", app.DisplayName);
+                }
+                else
+                {
+                    Console.WriteLine($"  launched {app.DisplayName}, but no window has appeared yet");
+                    notch.Show(NotchKind.Warning, "Launched", $"{app.DisplayName} · no window yet");
+                }
 
                 // Learn which processes belong to this app so it can be closed later even if no process shares its name.
                 var tracking = tracker.CompleteAsync(processMap, TimeSpan.FromSeconds(typed is not null ? 6 : 20))
@@ -473,7 +494,9 @@ async Task<bool> AskAsync(string question, bool sticky = false, bool correctable
     var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
     lock (pendingLock) { pendingAnswer?.TrySetResult(false); pendingAnswer = answer; pendingSticky = sticky; pendingCorrectable = correctable; pendingCorrection = null; }
     Console.WriteLine($"  ? {question}  Say yes or no (or press Y / N)");
-    notch.Show(NotchKind.Question, char.ToUpperInvariant(question[0]) + question[1..], Cfg().Commands.VoiceAnswers ? "Say yes or no, or press Y / N" : "Press Y or N");
+    bool byVoice = Cfg().Commands.VoiceAnswers;
+    notch.Ask(char.ToUpperInvariant(question[0]) + question[1..], byVoice ? "Say yes or no, or press Y / N" : "Press Y or N");
+    if (byVoice) recorder?.HoldWarm(true); // microphone ready, so even a very quick "yes" is caught whole
 
     answerHook?.CaptureAnswers(yes => answer.TrySetResult(yes));
     _ = Task.Run(async () =>
@@ -494,12 +517,14 @@ async Task<bool> AskAsync(string question, bool sticky = false, bool correctable
         }
     });
 
-    var finished = await Task.WhenAny(answer.Task, Task.Delay(TimeSpan.FromSeconds(sticky ? Math.Max(45, Cfg().Commands.AnswerTimeoutSeconds) : Cfg().Commands.AnswerTimeoutSeconds)));
-    bool yes = finished == answer.Task && answer.Task.Result;
+    bool answered = await RepliedInTimeAsync(answer.Task, sticky ? Math.Max(45, Cfg().Commands.AnswerTimeoutSeconds) : Cfg().Commands.AnswerTimeoutSeconds);
+    bool yes = answered && answer.Task.Result;
     answer.TrySetResult(false); // timed out or answered: stop the key reader
     answerHook?.CaptureAnswers(null);
     lock (pendingLock) { if (pendingAnswer == answer) { pendingAnswer = null; pendingSticky = false; pendingCorrectable = false; } }
-    if (finished != answer.Task)
+    notch.EndQuestion();
+    if (byVoice) recorder?.HoldWarm(false);
+    if (!answered)
     {
         Console.WriteLine("  (no answer, cancelled)");
         notch.Show(NotchKind.Warning, "No answer", "Cancelled");
@@ -508,7 +533,27 @@ async Task<bool> AskAsync(string question, bool sticky = false, bool correctable
     return yes;
 }
 
-/// <summary>If a question is waiting and the utterance is a yes/no, answer it. A different command cancels the question.</summary>
+/// <summary>
+/// Waits for a spoken or typed reply. The clock does not run out while the user is holding the hotkey or their words are still
+/// being read: an answer that started in time counts, however long it takes to say.
+/// </summary>
+async Task<bool> RepliedInTimeAsync(Task reply, int seconds)
+{
+    var started = Stopwatch.GetTimestamp();
+    var limit = TimeSpan.FromSeconds(seconds);
+    while (true)
+    {
+        var left = limit - Stopwatch.GetElapsedTime(started);
+        if (left <= TimeSpan.Zero)
+        {
+            if (Volatile.Read(ref voiceInFlight) == 0 || left < TimeSpan.FromMinutes(-3)) return reply.IsCompleted;
+            left = TimeSpan.FromMilliseconds(200);
+        }
+        if (await Task.WhenAny(reply, Task.Delay(left)) == reply) return true;
+    }
+}
+
+/// <summary>If message text is being waited for, this utterance is it (empty included: the listener asks once more).</summary>
 bool HandledAsDictation(string text)
 {
     TaskCompletionSource<string>? waiting;
@@ -519,32 +564,39 @@ bool HandledAsDictation(string text)
 /// <summary>Asks what to say and takes the next utterance verbatim. Null if the user cancels, says nothing twice, or does not answer in time.</summary>
 async Task<string?> ListenForMessageAsync(string who)
 {
-    for (int attempt = 0; attempt < 2; attempt++)
+    recorder?.HoldWarm(true);
+    try
     {
-        var said = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (pendingLock) pendingDictation = said;
-        Console.WriteLine($"  ? What should the message to {who} say?  Hold the hotkey and speak (say \"cancel\" to stop)");
-        notch.Show(NotchKind.Question, $"Message to {who}", "Hold Ctrl+Win and say your message");
-        var finished = await Task.WhenAny(said.Task, Task.Delay(TimeSpan.FromSeconds(Math.Max(30, Cfg().Commands.AnswerTimeoutSeconds))));
-        lock (pendingLock) { if (pendingDictation == said) pendingDictation = null; }
-        if (finished != said.Task)
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            Console.WriteLine("  (no message, cancelled)");
-            notch.Show(NotchKind.Warning, "No message", "Cancelled");
-            return null;
+            var said = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (pendingLock) pendingDictation = said;
+            Console.WriteLine($"  ? What should the message to {who} say?  Hold the hotkey and speak (say \"cancel\" to stop)");
+            notch.Ask($"Message to {who}", attempt == 0 ? "Hold Ctrl+Win and say your message" : "Didn't catch that · hold Ctrl+Win and speak");
+            bool replied = await RepliedInTimeAsync(said.Task, Math.Max(30, Cfg().Commands.AnswerTimeoutSeconds));
+            lock (pendingLock) { if (pendingDictation == said) pendingDictation = null; }
+            notch.EndQuestion();
+            if (!replied)
+            {
+                Console.WriteLine("  (no message, cancelled)");
+                notch.Show(NotchKind.Warning, "No message", "Cancelled");
+                return null;
+            }
+            var text = said.Task.Result.Trim();
+            if (text.Length == 0) continue; // nothing heard: ask once more
+            if (ConfirmationParser.Parse(text) == Answer.No)
+            {
+                Console.WriteLine("  Cancelled.");
+                notch.Show(NotchKind.Idle);
+                return null;
+            }
+            return MessageText.Clean(text);
         }
-        var text = said.Task.Result.Trim();
-        if (text.Length == 0) continue; // nothing heard: ask once more
-        if (ConfirmationParser.Parse(text) == Answer.No)
-        {
-            Console.WriteLine("  Cancelled.");
-            notch.Show(NotchKind.Idle);
-            return null;
-        }
-        return MessageText.Clean(text);
+        Console.WriteLine("  (nothing heard twice, message cancelled)");
+        notch.Show(NotchKind.Warning, "Didn't catch that", "Message cancelled");
+        return null;
     }
-    notch.Show(NotchKind.Warning, "Didn't catch that", "Message cancelled");
-    return null;
+    finally { recorder?.HoldWarm(false); }
 }
 
 /// <summary>Found: the contact. Ambiguous: ask, and accept "no, Julian Glass" as a correction. Null when declined, unknown or unanswered.</summary>
@@ -659,15 +711,22 @@ async Task ComposeWhatsAppAsync(string spokenName, bool mustBeContact)
     await ConfirmAndSendAsync(waApp, who, body);
 }
 
+/// <summary>If a question is waiting and the utterance is a yes/no, answer it. A different command cancels the question.</summary>
 bool HandledAsAnswer(string text)
 {
     TaskCompletionSource<bool>? waiting; bool sticky, correctable;
     lock (pendingLock) { waiting = pendingAnswer; sticky = pendingSticky; correctable = pendingCorrectable; }
     if (waiting is null) return false;
-    if (!Cfg().Commands.VoiceAnswers) { waiting.TrySetResult(false); return false; } // keyboard-only: speech is a new command
+    bool byVoice = Cfg().Commands.VoiceAnswers;
 
-    // Silence or a cough is not an answer and not a new command: keep the question open.
-    if (string.IsNullOrWhiteSpace(text)) { Console.WriteLine("  (nothing heard, still waiting for your answer)"); return true; }
+    // Silence or a cough is not an answer and not a new command: keep the question open, and put it back on screen.
+    if (string.IsNullOrWhiteSpace(text))
+    {
+        Console.WriteLine("  (nothing heard, still waiting for your answer)");
+        notch.Remind(byVoice ? "Didn't catch that · say yes or no, or press Y / N" : "Press Y or N");
+        return true;
+    }
+    if (!byVoice) { waiting.TrySetResult(false); return false; } // keyboard-only: speech is a new command
 
     switch (ConfirmationParser.Parse(text))
     {
@@ -684,23 +743,36 @@ bool HandledAsAnswer(string text)
     {
         // Something else was said (a misheard word, a side remark). Do not forget the question.
         Console.WriteLine($"  (still waiting: say yes or no, or press Y / N)");
-        notch.Show(NotchKind.Question, "Still waiting", "Say yes or no, or press Y / N");
+        notch.Remind($"Heard “{NotchPolicy.TailForDisplay(text, 18)}” · say yes or no");
         return true;
     }
     waiting.TrySetResult(false); // something else was said: drop the question, run the new command
     return false;
 }
 
-async Task RunCommandAsync(string text)
+/// <summary>Queues a command behind the ones already running or waiting.</summary>
+void EnqueueCommand(string text)
 {
-    await commandGate.WaitAsync();
-    try { await HandleAsync(text); }
-    catch (Exception ex)
+    Interlocked.Increment(ref commandsInFlight);
+    commands.Writer.TryWrite(text);
+}
+
+async Task RunCommandsAsync(CancellationToken ct)
+{
+    await foreach (var text in commands.Reader.ReadAllAsync(ct))
     {
-        Console.WriteLine($"  error: {ex.Message}");
-        notch.Show(NotchKind.Error, "Something went wrong", NotchPolicy.TailForDisplay(ex.Message, 44));
+        try { await HandleAsync(text); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"  error: {ex.Message}");
+            notch.Show(NotchKind.Error, "Something went wrong", NotchPolicy.TailForDisplay(ex.Message, 44));
+        }
+        finally
+        {
+            Interlocked.Decrement(ref commandsInFlight);
+            SettleIfIdle();
+        }
     }
-    finally { commandGate.Release(); }
 }
 
 if (typed is not null)
@@ -771,6 +843,8 @@ void TrimSoon() => trimTimer.Change(TimeSpan.FromSeconds(3), Timeout.InfiniteTim
 void HoldTrim() => trimTimer.Change(Timeout.Infinite, Timeout.Infinite);
 
 using var mic = new WaveInCapture();
+using var talk = new PushToTalkRecorder(mic, () => Cfg().General.ReleaseTailMs);
+recorder = talk;
 using var hook = new LowLevelHotkeyHook();
 hook.Start();
 answerHook = hook;
@@ -807,7 +881,7 @@ try
     paused = !Cfg().General.Enabled;
     window.SetPaused(paused);
     window.Start();
-    notch = window;
+    notch.Inner = window;
     notch.Show(NotchKind.Success, "Daxon is ready", "Hold Ctrl+Win to talk");
 }
 catch (Exception ex)
@@ -826,26 +900,13 @@ string? DebugAudioChoice() => Environment.GetEnvironmentVariable("DAXON_DEBUG_WA
     ?? Cfg().Privacy.DebugAudio switch { DebugAudioMode.Last => "1", DebugAudioMode.All => "corpus", _ => null };
 // Software gain did not help in testing (the model normalises features itself and gain also lifts noise), so it is opt-in.
 bool Boost() => Environment.GetEnvironmentVariable("DAXON_BOOST") == "1" || Cfg().Speech.BoostQuietAudio;
-var recorded = new List<float>();
-var recordedLock = new object();
-float peak = 0;
-
-mic.SamplesAvailable += samples =>
-{
-    lock (recordedLock)
-    {
-        recorded.AddRange(samples);
-        foreach (var v in samples) peak = Math.Max(peak, Math.Abs(v));
-    }
-    double sum = 0;
-    foreach (var v in samples) sum += v * v;
-    notch.SetLevel(MathF.Min(1f, MathF.Sqrt((float)Math.Sqrt(sum / Math.Max(1, samples.Length))) * 2.4f)); // speech RMS is small; sqrt spreads it over 0..1
-};
+talk.Level += notch.SetLevel;
 
 // Live preview: while the keys are held, re-read the latest speech every ~0.7 s and show it on one line.
 CancellationTokenSource? previewCts = null;
-Task previewTask = Task.CompletedTask;
-bool previewShown = false;
+int previewLineOpen = 0; // 1 while the console line holds an unfinished preview
+
+void EndPreviewLine() { if (Interlocked.Exchange(ref previewLineOpen, 0) == 1) Console.WriteLine(); }
 
 async Task PreviewLoopAsync(CancellationToken ct)
 {
@@ -855,14 +916,8 @@ async Task PreviewLoopAsync(CancellationToken ct)
         while (!ct.IsCancellationRequested)
         {
             await Task.Delay(700, ct);
-            float[] audio;
-            lock (recordedLock)
-            {
-                int n = recorded.Count;
-                if (n < 9600) continue;                 // under 0.6 s: nothing worth showing
-                int take = Math.Min(n, 16000 * 8);      // latest 8 s keeps each preview fast
-                audio = recorded.GetRange(n - take, take).ToArray();
-            }
+            var audio = talk.Snapshot(16000 * 8); // latest 8 s keeps each preview fast
+            if (audio is null || audio.Length < 9600) continue; // under 0.6 s: nothing worth showing
             if (Boost()) AudioGain.Normalize(audio);
             var text = await Task.Run(() => recognizer.TryPreview(audio), ct);
             if (string.IsNullOrEmpty(text) || text == last || ct.IsCancellationRequested) continue;
@@ -872,95 +927,171 @@ async Task PreviewLoopAsync(CancellationToken ct)
             try { width = Console.WindowWidth - 1; } catch { }
             var tail = text.Length > width - 6 ? "…" + text[^(width - 7)..] : text;
             Console.Write("\r  … " + tail.PadRight(width - 6));
-            previewShown = true;
+            Volatile.Write(ref previewLineOpen, 1);
         }
     }
     catch (OperationCanceledException) { }
+    catch (Exception ex) { Console.WriteLine($"  (live preview stopped: {ex.Message})"); }
 }
 
-async Task StopPreviewAsync()
+// Never waited for: a preview that is mid-decode when the keys come up must not hold up the next press.
+void StopPreview()
 {
     previewCts?.Cancel();
-    await previewTask;
-    previewCts?.Dispose();
     previewCts = null;
-    if (previewShown) { Console.WriteLine(); previewShown = false; }
+    EndPreviewLine();
 }
+
+/// <summary>Nothing usable was said and nobody was waiting for a reply: say so, instead of leaving the notch spinning.</summary>
+void NothingHeard(Utterance heard)
+{
+    bool micSilent = heard.Peak < 0.001f; // under -60 dBFS: muted, unplugged or the wrong input
+    Console.WriteLine(micSilent ? "  (no sound from the microphone)" : "  (nothing heard)");
+    notch.Show(NotchKind.Warning, "Didn't catch that", micSilent ? "No sound from the microphone" : "Hold Ctrl+Win and speak");
+}
+
+/// <summary>One finished recording: turn it into text, then give it to whoever is waiting for it (dictation, a question) or queue it as a command.</summary>
+async Task HearAsync(Utterance heard)
+{
+    if (heard.Spoken < 4000)
+    {
+        Console.WriteLine("  (too short, ignored)");
+        if (!notch.Remind("Too short · hold Ctrl+Win while you speak")) notch.Show(NotchKind.Idle);
+        return;
+    }
+
+    var audio = heard.Samples;
+    var debugMode = DebugAudioChoice();
+    var corpusDir = debugMode == "corpus" ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Daxon", "corpus") : null;
+    if (corpusDir is not null) Directory.CreateDirectory(corpusDir);
+    var wavPath = debugMode == "1" ? Path.Combine(Path.GetTempPath(), "daxon-last.wav") : null;
+    var raw = corpusDir is null ? null : (float[])audio.Clone();
+
+    // Steady room noise with nothing standing out is not sent to the model: it has nothing to find there, and on pure
+    // noise it sometimes invents a word.
+    bool anySpeech = SpeechEndpoint.HasSpeech(audio);
+    var gain = anySpeech && Boost() ? AudioGain.Normalize(audio) : 1f;
+    var text = anySpeech ? await Task.Run(() => recognizer.TranscribeAsync(audio)) : "";
+    if (raw is not null)
+    {
+        var stem = Path.Combine(corpusDir!, DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+        WriteWav(stem + ".wav", new List<float>(raw));
+        File.WriteAllText(stem + ".txt", text);
+    }
+    EndPreviewLine();
+    Console.WriteLine($"> \"{text}\"");
+    Console.WriteLine($"  {audio.Length / 16000.0:F1} s of audio, {(anySpeech ? "transcribed" : "no speech found")} {Stopwatch.GetElapsedTime(heard.ReleasedAt).TotalMilliseconds:F0} ms after release; mic peak {Db(heard.Peak):F0} dBFS{(gain > 1 ? $", boosted {Db(gain):F0} dB" : "")}");
+    if (wavPath is not null) WriteWav(wavPath, new List<float>(audio));
+
+    bool blank = string.IsNullOrWhiteSpace(text);
+    if (!blank) notch.Show(NotchKind.Thinking, "Understanding", NotchPolicy.TailForDisplay(text, 40));
+    if (HandledAsDictation(text) || HandledAsAnswer(text)) return;
+    if (blank) { NothingHeard(heard); return; }
+
+    // "Yes" with no question open is not a command. If a command is still working it may be about to ask one, but a yes
+    // said before the question was on screen must not count: the point of asking is that the user has seen it.
+    if (ConfirmationParser.IsBareAnswer(text))
+    {
+        bool working = Volatile.Read(ref commandsInFlight) > 0;
+        Console.WriteLine(working ? "  (no question yet: answer once it is asked)" : "  (nothing to answer)");
+        notch.Show(NotchKind.Warning, working ? "No question yet" : "Nothing to answer", working ? "Answer once it is asked" : $"Heard “{NotchPolicy.TailForDisplay(text, 24)}”");
+        return;
+    }
+    EnqueueCommand(text);
+}
+
+async Task HearAllAsync(CancellationToken ct)
+{
+    await foreach (var heard in talk.Utterances.ReadAllAsync(ct))
+    {
+        try { await HearAsync(heard); }
+        catch (Exception ex)
+        {
+            // A model that will not load, a full disk: say so and keep listening for the next press.
+            Console.WriteLine($"  error: {ex.Message}");
+            notch.Show(NotchKind.Error, "Couldn't hear that", NotchPolicy.TailForDisplay(ex.Message, 44));
+        }
+        finally
+        {
+            if (Interlocked.Decrement(ref voiceInFlight) == 0) TrimSoon();
+            SettleIfIdle();
+        }
+    }
+}
+
+// Three independent stages, so none of them can make another miss something:
+//   this loop     only starts and stops recordings, and never waits;
+//   HearAllAsync  turns each recording into text, in order, and routes it;
+//   RunCommands   runs the commands, in order (and may wait a long time on a question).
+_ = HearAllAsync(cts.Token);
+_ = RunCommandsAsync(cts.Token);
 
 try
 {
     await foreach (var signal in hook.Signals.ReadAllAsync(cts.Token))
     {
-        switch (signal)
+        try
         {
-            case ChordSignal.Started:
-                if (paused || !Cfg().General.Enabled) break; // paused from the tray or switched off in Settings
-                if (ResolveModelName() is null)
-                {
-                    // First run: there is nothing to listen with yet. Say so and open the page that installs one.
-                    notch.Show(NotchKind.Error, "No speech model", "Install one in Settings > Speech");
-                    if (!settingsOpenedForModel) { settingsOpenedForModel = true; SettingsApp.Open("Speech"); }
-                    break;
-                }
-                capturing = true;
-                lock (recordedLock) { recorded.Clear(); peak = 0; }
-                HoldTrim();
-                _ = recognizer.Prepare();
-                mic.Start();
-                Console.WriteLine("LISTENING");
-                notch.Show(NotchKind.Listening, "Listening");
-                if (Cfg().Speech.LivePreview)
-                {
-                    previewCts = new CancellationTokenSource();
-                    previewTask = PreviewLoopAsync(previewCts.Token);
-                }
-                break;
-
-            case ChordSignal.Released:
+            switch (signal)
             {
-                if (!capturing) break;
-                capturing = false;
-                var released = Stopwatch.GetTimestamp();
-                notch.Show(NotchKind.Thinking, "Understanding");
-                // Keep recording briefly after the keys come up so the end of the last word is not clipped.
-                await Task.Delay(TimeSpan.FromMilliseconds(Cfg().General.ReleaseTailMs));
-                mic.Stop();
-                await StopPreviewAsync();
-                float[] audio; float pk;
-                lock (recordedLock) { audio = recorded.ToArray(); pk = peak; }
-                if (audio.Length < 4000) { TrimSoon(); Console.WriteLine("  (too short, ignored)"); notch.Show(NotchKind.Idle); break; }
+                case ChordSignal.Started:
+                    if (paused || !Cfg().General.Enabled) break; // paused from the tray or switched off in Settings
+                    if (ResolveModelName() is null)
+                    {
+                        // First run: there is nothing to listen with yet. Say so and open the page that installs one.
+                        notch.Show(NotchKind.Error, "No speech model", "Install one in Settings > Speech");
+                        if (!settingsOpenedForModel) { settingsOpenedForModel = true; SettingsApp.Open("Speech"); }
+                        break;
+                    }
+                    HoldTrim();
+                    _ = recognizer.Prepare().ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); // reported when transcribing
+                    try { talk.Begin(); }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"  microphone unavailable: {ex.Message}");
+                        notch.Show(NotchKind.Error, "Microphone unavailable", "Check that one is connected and allowed");
+                        if (Volatile.Read(ref voiceInFlight) == 0) TrimSoon();
+                        break;
+                    }
+                    capturing = true;
+                    Interlocked.Increment(ref voiceInFlight);
+                    EndPreviewLine();
+                    Console.WriteLine("LISTENING");
+                    notch.StartListening();
+                    if (Cfg().Speech.LivePreview)
+                    {
+                        previewCts = new CancellationTokenSource();
+                        _ = PreviewLoopAsync(previewCts.Token);
+                    }
+                    break;
 
-                var debugMode = DebugAudioChoice();
-                var corpusDir = debugMode == "corpus" ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Daxon", "corpus") : null;
-                if (corpusDir is not null) Directory.CreateDirectory(corpusDir);
-                var wavPath = debugMode == "1" ? Path.Combine(Path.GetTempPath(), "daxon-last.wav") : null;
-                var raw = corpusDir is null ? null : (float[])audio.Clone();
-                var gain = Boost() ? AudioGain.Normalize(audio) : 1f;
-                var text = await recognizer.TranscribeAsync(audio);
-                TrimSoon();
-                if (!string.IsNullOrWhiteSpace(text)) notch.Show(NotchKind.Thinking, "Understanding", NotchPolicy.TailForDisplay(text, 40));
-                if (raw is not null)
-                {
-                    var stem = Path.Combine(corpusDir!, DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
-                    WriteWav(stem + ".wav", new List<float>(raw));
-                    File.WriteAllText(stem + ".txt", text);
-                }
-                Console.WriteLine($"> \"{text}\"");
-                Console.WriteLine($"  {audio.Length / 16000.0:F1} s of audio, transcribed {Stopwatch.GetElapsedTime(released).TotalMilliseconds:F0} ms after release; mic peak {Db(pk):F0} dBFS{(gain > 1 ? $", boosted {Db(gain):F0} dB" : "")}");
-                if (wavPath is not null) WriteWav(wavPath, new List<float>(audio));
-                if (!HandledAsDictation(text) && !HandledAsAnswer(text)) _ = RunCommandAsync(text);
-                break;
+                case ChordSignal.Released:
+                    if (!capturing) break;
+                    capturing = false;
+                    StopPreview();
+                    notch.StopListening("Understanding");
+                    talk.End(); // keeps recording until the last word is out; HearAllAsync takes it from there
+                    break;
+
+                case ChordSignal.Aborted:
+                    if (!capturing) break;
+                    capturing = false;
+                    StopPreview();
+                    talk.Abort();
+                    if (Interlocked.Decrement(ref voiceInFlight) == 0) TrimSoon();
+                    Console.WriteLine("ABORTED (another key pressed)");
+                    notch.CancelListening();
+                    break;
             }
-
-            case ChordSignal.Aborted:
-                if (!capturing) break;
-                capturing = false;
-                mic.Stop();
-                await StopPreviewAsync();
-                TrimSoon();
-                Console.WriteLine("ABORTED (another key pressed)");
-                notch.Show(NotchKind.Idle);
-                break;
+        }
+        catch (Exception ex)
+        {
+            // One bad press must not end the loop: Daxon would look alive in the tray and never listen again.
+            capturing = false;
+            if (talk.Abort()) Interlocked.Decrement(ref voiceInFlight); // a recording left open would never be delivered
+            Console.WriteLine($"  error: {ex.Message}");
+            notch.CancelListening();
+            notch.Show(NotchKind.Error, "Something went wrong", NotchPolicy.TailForDisplay(ex.Message, 44));
         }
     }
 }

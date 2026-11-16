@@ -11,15 +11,16 @@ public readonly record struct ChordResult(ChordSignal Signal, bool InjectMask = 
 /// <summary>
 /// Pure state machine for the Ctrl+Win push-to-talk chord. No OS dependencies, so it is unit-testable.
 /// Rules: the chord starts only when Ctrl and Win are both down and no other key was pressed while either was held.
-/// A third key while the chord is active aborts it. Releasing either modifier ends it. After an abort or release
-/// the chord cannot restart until both modifiers have been released.
+/// A third key while the chord is active aborts it; after that the chord cannot restart until both modifiers have been
+/// released. Releasing either modifier ends it normally, and pressing that modifier again starts the next one, so someone
+/// talking in quick bursts can keep Ctrl down and tap Win.
 /// </summary>
 public sealed class HotkeyChordMachine
 {
     private bool _ctrl;
     private bool _win;
     private bool _active;
-    private bool _tainted; // a foreign key was used, or the chord already fired; wait for full release
+    private bool _tainted; // a foreign key was used; wait for full release
 
     public bool IsActive => _active;
 
@@ -51,7 +52,6 @@ public sealed class HotkeyChordMachine
         if (_active && !(_ctrl && _win))
         {
             _active = false;
-            _tainted = true;
             return new ChordResult(ChordSignal.Released);
         }
 

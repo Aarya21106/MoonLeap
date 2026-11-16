@@ -29,6 +29,16 @@ public static class ConfirmationParser
         return Answer.None;
     }
 
+    /// <summary>
+    /// Nothing but yes/no words ("yes", "no no", "okay sure"). With no question open, such an utterance is a stray answer, not a
+    /// command: "stop Spotify" is not one, "stop" is.
+    /// </summary>
+    public static bool IsBareAnswer(string transcript)
+    {
+        var words = TextNormalizer.Normalize(transcript).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return words.Length is > 0 and <= 3 && words.All(w => YesWords.Contains(w) || NoWords.Contains(w));
+    }
+
     /// <summary>"No, Julian Glass" after "use contact Priyan Class?": the name the user actually meant, or null when it is a plain no.</summary>
     public static string? Correction(string transcript)
     {

@@ -90,14 +90,17 @@ public sealed class ParakeetRecognizer : IDisposable
 
     public async Task<string> TranscribeAsync(float[] samples)
     {
-        await Prepare().ConfigureAwait(false);
-        string text;
-        lock (_gate)
+        while (true)
         {
-            text = Decode(_recognizer!, samples);
-            _idleTimer.Change(_idleUnload, Timeout.InfiniteTimeSpan);
+            await Prepare().ConfigureAwait(false);
+            lock (_gate)
+            {
+                if (_recognizer is null) continue; // the idle timer unloaded it between the two steps: load it again
+                var text = Decode(_recognizer, samples);
+                _idleTimer.Change(_idleUnload, Timeout.InfiniteTimeSpan);
+                return text;
+            }
         }
-        return text;
     }
 
     /// <summary>

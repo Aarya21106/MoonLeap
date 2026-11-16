@@ -28,6 +28,7 @@ public sealed class GuideViewModel : INotifyPropertyChanged
     private static string GlyphFor(string group) => group switch
     {
         CommandCatalog.GroupApps => "\uE71D",
+        CommandCatalog.GroupWindows => "\uE7C4",
         CommandCatalog.GroupWeb => "\uE774",
         CommandCatalog.GroupTools => "\uE90F",
         CommandCatalog.GroupPages => "\uE713",

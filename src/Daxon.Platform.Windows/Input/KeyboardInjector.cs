@@ -24,6 +24,18 @@ public static class KeyboardInjector
         Send(Key(VIRTUAL_KEY.VK_CONTROL, false), Key(vk, false), Key(vk, true), Key(VIRTUAL_KEY.VK_CONTROL, true));
     }
 
+    /// <summary>A single key press and release, such as F11.</summary>
+    internal static void Tap(VIRTUAL_KEY key) => Send(Key(key, false), Key(key, true));
+
+    /// <summary>Win+Shift+Enter: full screen for the Store app in front.</summary>
+    public static void WinShiftEnter() => Send(
+        Key(VIRTUAL_KEY.VK_LWIN, false), Key(VIRTUAL_KEY.VK_SHIFT, false), Key(VIRTUAL_KEY.VK_RETURN, false),
+        Key(VIRTUAL_KEY.VK_RETURN, true), Key(VIRTUAL_KEY.VK_SHIFT, true), Key(VIRTUAL_KEY.VK_LWIN, true));
+
+    /// <summary>Win+D: show the desktop, or bring the windows back if it was already shown.</summary>
+    public static void WinD() => Send(
+        Key(VIRTUAL_KEY.VK_LWIN, false), Key(VIRTUAL_KEY.VK_D, false), Key(VIRTUAL_KEY.VK_D, true), Key(VIRTUAL_KEY.VK_LWIN, true));
+
     public static void Enter() => Send(Key(VIRTUAL_KEY.VK_RETURN, false), Key(VIRTUAL_KEY.VK_RETURN, true));
 
     /// <summary>A bare Alt tap, used so Windows allows a focus change.</summary>

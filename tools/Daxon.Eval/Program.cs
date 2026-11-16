@@ -3,6 +3,26 @@ using System.Text.Json;
 using Daxon.Speech;
 using SherpaOnnx;
 
+// Usage: Daxon.Eval --parse <in.jsonl> <out.jsonl>
+// Reads {"text": ...} lines and writes what the regex parser makes of each, in the label shape of data/commands/utterances.jsonl.
+// Also writes the valid Windows settings names next to the output (settings_names.json). Used by tools/label_corpus.py as a suggestion only.
+if (args.Length >= 3 && args[0] == "--parse")
+{
+    var written = new List<string>();
+    foreach (var line in File.ReadLines(args[1]).Where(l => l.Trim().Length > 0))
+    {
+        using var doc = JsonDocument.Parse(line);
+        var text = doc.RootElement.GetProperty("text").GetString() ?? "";
+        var (intent, slots) = Daxon.Core.Nlu.ParseLabel.Of(text);
+        written.Add(JsonSerializer.Serialize(new { text, intent, slots }));
+    }
+    File.WriteAllLines(args[2], written);
+    File.WriteAllText(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[2]))!, "settings_names.json"),
+        JsonSerializer.Serialize(Daxon.Core.Nlu.SystemSettings.Entries.Select(e => e.DisplayName).Order().ToArray()));
+    Console.WriteLine($"parsed {written.Count} lines");
+    return;
+}
+
 // Usage: Daxon.Eval <wav> <startSec> <endSec> <modelDir> [hotwordsFile]
 // Runs one clip through an offline NeMo transducer (Parakeet) model, optionally with a hotwords file.
 

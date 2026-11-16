@@ -5,3 +5,8 @@ obj/
 /models/
 TestResults/
 artifacts/
+
+# Labels built from real voice recordings (names, private speech): never commit
+data/commands/corpus_*
+data/commands/*.bak
+data/commands/settings_names.json

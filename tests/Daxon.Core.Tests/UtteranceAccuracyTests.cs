@@ -12,11 +12,11 @@ namespace Daxon.Core.Tests;
 public class UtteranceAccuracyTests(ITestOutputHelper output)
 {
     // Apps that are running during the evaluation (what "close ..." can pick from).
-    private static readonly string[] RunningNames = ["Discord", "Gemini", "Google Chrome", "Opera GX Browser", "File Explorer", "Visual Studio Code", "Terminal", "WhatsApp", "Claude", "Microsoft Store"];
+    internal static readonly string[] RunningNames = ["Discord", "Gemini", "Google Chrome", "Opera GX Browser", "File Explorer", "Visual Studio Code", "Terminal", "WhatsApp", "Claude", "Microsoft Store", "Spotify", "Notepad"];
 
-    private enum Outcome { Exact, Asked, Wrong, Miss, Nuisance }
+    internal enum Outcome { Exact, Asked, Wrong, Miss, Nuisance }
 
-    private static IReadOnlyList<AppEntry> LoadCatalog()
+    internal static IReadOnlyList<AppEntry> LoadCatalog()
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Data", "catalog.json")));
         return doc.RootElement.GetProperty("apps").EnumerateArray().Select(e => new AppEntry(
@@ -30,12 +30,14 @@ public class UtteranceAccuracyTests(ITestOutputHelper output)
             .Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('\t')).Select(c => (c[0], c[1]));
 
     /// <summary>What Daxon would do, in the same notation as the expected column; ask* = a "Did you mean" question listing these.</summary>
-    private static (string Action, string[] Asked) Run(string heard, IReadOnlyList<AppEntry> installed, IReadOnlyList<AppEntry> running)
+    internal static (string Action, string[] Asked) Run(string heard, IReadOnlyList<AppEntry> installed, IReadOnlyList<AppEntry> running)
     {
         switch (IntentParser.Parse(heard))
         {
             case null: return ("none", []);
             case WebSearchIntent: return ("search|web", []);
+            case DesktopIntent d: return ($"desktop|{d.Action.ToString().ToLowerInvariant()}:{d.Target.Where.ToString().ToLowerInvariant()}{(d.Target.Number > 0 ? d.Target.Number : "")}", []);
+            case ShowDesktopIntent: return ("desktop|show", []);
             case SystemSettingsIntent s: return ($"{(s.Close ? "close" : "open")}|settings:{s.Target.Name}", []);
             case AppIntent:
                 var r = CommandInterpreter.Interpret(heard, installed, () => running, null, SystemSettings.Entries);
@@ -48,11 +50,11 @@ public class UtteranceAccuracyTests(ITestOutputHelper output)
                     InterpretationKind.Confirm => ("ask", r.Apps.Select(Label).ToArray()),
                     _ => ("none", []),
                 };
-            default: return ("none", []);
+            default: return (ParseLabel.Of(heard).Intent, []); // WhatsApp and the rest: judged by kind
         }
     }
 
-    private static Outcome Judge(string expected, (string Action, string[] Asked) got)
+    internal static Outcome Judge(string expected, (string Action, string[] Asked) got)
     {
         if (expected == "none") return got.Action == "none" ? Outcome.Exact : got.Action == "ask" ? Outcome.Nuisance : Outcome.Wrong;
         if (got.Action == expected) return Outcome.Exact;
@@ -87,6 +89,6 @@ public class UtteranceAccuracyTests(ITestOutputHelper output)
         Assert.True(counts.GetValueOrDefault(Outcome.Wrong) <= MaximumWrong, $"{counts.GetValueOrDefault(Outcome.Wrong)} wrong actions; see test output");
     }
 
-    private const int MinimumCorrect = 112;
+    private const int MinimumCorrect = 175;
     private const int MaximumWrong = 0;
 }

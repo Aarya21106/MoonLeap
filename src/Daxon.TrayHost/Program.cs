@@ -9,6 +9,7 @@ using Daxon.Core.Settings;
 using Daxon.Core.Ui;
 using Daxon.Platform.Windows.Apps;
 using Daxon.Platform.Windows.Audio;
+using Daxon.Platform.Windows.Desktops;
 using Daxon.Platform.Windows.Input;
 using Daxon.Platform.Windows.Settings;
 using Daxon.Platform.Windows.Ui;
@@ -48,6 +49,7 @@ TaskCompletionSource<bool>? pendingAnswer = null;
 bool pendingSticky = false;           // a question that survives noise: empty or unrelated speech is ignored, not treated as "no"
 bool pendingCorrectable = false;      // "no, Julian Glass" names the right contact instead of just declining
 string? pendingCorrection = null;
+bool questionSuperseded = false;      // the last question ended because the user said a new command, which is not the same as "no"
 TaskCompletionSource<string>? pendingDictation = null; // the next utterance is message text, not a command
 LowLevelHotkeyHook? answerHook = null; // set once the keyboard hook exists; lets Y / N answer from any app
 PushToTalkRecorder? recorder = null;   // set once the microphone exists
@@ -76,8 +78,41 @@ else
 IReadOnlyList<AppEntry> Running() => RunningApps.Snapshot(processMap, catalog.Apps);
 IReadOnlyList<AppEntry> RunningAll() => RunningApps.Snapshot(processMap, catalog.Apps, includeBackground: true);
 
+// Words typed into the open WhatsApp chat (not sent). Saying "send" within two minutes, with WhatsApp still in front, presses Enter.
+DateTime chatDraftAt = DateTime.MinValue;
+bool ChatDraftPending() => DateTime.UtcNow - chatDraftAt < TimeSpan.FromMinutes(2) && WhatsAppBridge.IsFocused;
+
+/// <summary>Plain speech while a WhatsApp chat is in front: type it into the message box. Returns false when this does not apply.</summary>
+async Task<bool> TryTypeInChatAsync(string transcript)
+{
+    var commands = Cfg().Commands;
+    if (!commands.TypeInWhatsAppChat || !commands.WhatsApp || !WhatsAppBridge.IsFocused) return false;
+    var text = transcript.Trim();
+    if (text.Length == 0) return false;
+    Console.WriteLine($"  -> type in the open WhatsApp chat (not sent): \"{text}\"");
+    if (dry) return true;
+    // A second sentence continues the same draft; after a pause it starts fresh.
+    var lead = ChatDraftPending() ? " " : "";
+    await Task.Run(() => KeyboardInjector.TypeText(lead + text));
+    chatDraftAt = DateTime.UtcNow;
+    notch.Show(NotchKind.Success, "Typed in chat", NotchPolicy.TailForDisplay(text, 30) + " · say “send”");
+    return true;
+}
+
 async Task HandleAsync(string transcript)
 {
+    if (ChatDictation.IsSendCommand(transcript) && Cfg().Commands.TypeInWhatsAppChat && ChatDraftPending())
+    {
+        Console.WriteLine("  -> send the typed message");
+        if (!dry)
+        {
+            await Task.Run(KeyboardInjector.Enter);
+            notch.Show(NotchKind.Success, "Sent");
+        }
+        chatDraftAt = DateTime.MinValue;
+        return;
+    }
+
     switch (IntentParser.Parse(transcript))
     {
         case WebSearchIntent search:
@@ -149,11 +184,24 @@ async Task HandleAsync(string transcript)
             await ExecuteSettingsAsync(sys.Target, sys.Close);
             break;
 
+        case DesktopIntent desktop:
+            await HandleDesktopAsync(desktop);
+            break;
+
+        case ShowDesktopIntent:
+            if (!Allowed(CommandVerb.Minimize)) { Blocked("Window control"); break; }
+            Console.WriteLine("  -> show desktop (toggle)");
+            if (dry) break;
+            await Task.Run(KeyboardInjector.WinD);
+            notch.Show(NotchKind.Success, "Desktop", "Say it again to bring the windows back");
+            break;
+
         case AppIntent:
             await HandleAppAsync(transcript);
             break;
 
         default:
+            if (await TryTypeInChatAsync(transcript)) break;
             var shown = transcript.Trim();
             Console.WriteLine($"  -> NotUnderstood: that was not a command I know{(shown.Length <= 60 ? $" (\"{shown}\")" : "")}.");
             notch.Show(NotchKind.Warning, shown.Length == 0 ? "Didn't catch that" : "Not a command I know", NotchPolicy.TailForDisplay(shown, 40));
@@ -172,6 +220,7 @@ bool Allowed(CommandVerb verb) => verb switch
 {
     CommandVerb.Open => Cfg().Commands.OpenApps,
     CommandVerb.ForceClose => Cfg().Commands.ForceClose,
+    CommandVerb.Maximize or CommandVerb.Minimize or CommandVerb.FullScreen or CommandVerb.Restore or CommandVerb.Move or CommandVerb.Shrink => Cfg().Commands.WindowControl,
     _ => Cfg().Commands.CloseApps,
 };
 
@@ -282,6 +331,16 @@ Func<AppEntry, double>? PriorOrNull() => Cfg().Commands.PreferFrequentApps ? usa
 
 async Task HandleAppAsync(string transcript)
 {
+    // "minimize this window", "maximize it": the window in front, not an app to look up.
+    if (CommandParser.Parse(transcript) is { } windowCommand && ParsedCommand.IsWindowVerb(windowCommand.Verb) && CommandParser.IsForegroundReference(windowCommand.Target))
+    {
+        if (!Allowed(windowCommand.Verb)) { Blocked("Window control"); return; }
+        Console.WriteLine($"  -> {windowCommand.Verb} the window in front");
+        if (dry) return;
+        ReportWindow(await WindowState.ApplyToForegroundAsync(windowCommand.Verb), windowCommand.Verb, "This window");
+        return;
+    }
+
     var result = CommandInterpreter.Interpret(transcript, catalog.Apps, RunningAll, PriorOrNull(), Cfg().Commands.SystemSettings ? catalog.ApplyLearned(SystemSettings.Entries) : null);
     if (result is { Kind: InterpretationKind.NotFound, Verb: CommandVerb.Open })
     {
@@ -289,10 +348,17 @@ async Task HandleAppAsync(string transcript)
         result = CommandInterpreter.Interpret(transcript, catalog.Apps, RunningAll, PriorOrNull(), Cfg().Commands.SystemSettings ? catalog.ApplyLearned(SystemSettings.Entries) : null);
     }
 
+    if (ChatDictation.IsPlainSpeech(transcript, result) && await TryTypeInChatAsync(transcript)) return;
     Console.WriteLine($"  -> {result.Kind}: {result.Message}");
     if (result.Kind is InterpretationKind.Execute or InterpretationKind.Confirm && !Allowed(result.Verb))
     {
-        Blocked(result.Verb switch { CommandVerb.Open => "Opening apps", CommandVerb.ForceClose => "Force close", _ => "Closing apps" });
+        Blocked(result.Verb switch
+        {
+            CommandVerb.Open => "Opening apps",
+            CommandVerb.ForceClose => "Force close",
+            _ when ParsedCommand.IsWindowVerb(result.Verb) => "Window control",
+            _ => "Closing apps",
+        });
         return;
     }
     switch (result.Kind)
@@ -304,12 +370,16 @@ async Task HandleAppAsync(string transcript)
             notch.Show(NotchKind.Warning, "Didn't catch that", NotchPolicy.TailForDisplay(transcript, 40));
             break;
         case InterpretationKind.Execute:
-            await ExecuteAsync(result.Verb, result.Apps);
+            await ExecuteAsync(result.Verb, result.Apps, result.Then);
             break;
         case InterpretationKind.Confirm:
             foreach (var candidate in result.Apps)
             {
-                if (!await AskAsync($"{result.Verb} \"{candidate.DisplayName}\"?")) continue;
+                if (!await AskAsync($"{result.Verb} \"{candidate.DisplayName}\"?"))
+                {
+                    if (QuestionSuperseded()) break; // they said another command (often the app's name again): do not ask about the other candidates
+                    continue;
+                }
                 // Learn what the user calls it, but only after the same confirmation happens twice (one odd mishearing must not stick).
                 var spokenTarget = CommandParser.Parse(transcript)?.Target ?? CommandParser.GuessVerbs(transcript).FirstOrDefault().Command?.Target;
                 if (Cfg().Commands.LearnNicknames && spokenTarget is { } spoken && AliasPolicy.IsLearnable(spoken))
@@ -318,14 +388,14 @@ async Task HandleAppAsync(string transcript)
                         ? $"  (learned: \"{spoken}\" means {candidate.DisplayName})"
                         : $"  (noted: if \"{spoken}\" means {candidate.DisplayName} again, I will remember it)");
                 }
-                await ExecuteAsync(result.Verb, [candidate]);
+                await ExecuteAsync(result.Verb, [candidate], result.Then);
                 break;
             }
             break;
     }
 }
 
-async Task ExecuteAsync(CommandVerb verb, IReadOnlyList<AppEntry> apps)
+async Task ExecuteAsync(CommandVerb verb, IReadOnlyList<AppEntry> apps, CommandVerb? then = null)
 {
     if (dry) { Console.WriteLine($"  (dry run) would {verb}: {string.Join(", ", apps.Select(a => a.DisplayName))}"); return; }
     foreach (var app in apps)
@@ -343,6 +413,7 @@ async Task ExecuteAsync(CommandVerb verb, IReadOnlyList<AppEntry> apps)
                 {
                     Console.WriteLine($"  {app.DisplayName} is already open; brought it to the front");
                     notch.Show(NotchKind.Success, "Switched to", app.DisplayName);
+                    if (then is { } already) await ChangeWindowAsync(alreadyOpen, already);
                     break;
                 }
 
@@ -361,6 +432,7 @@ async Task ExecuteAsync(CommandVerb verb, IReadOnlyList<AppEntry> apps)
                 {
                     Console.WriteLine($"  opened {app.DisplayName}");
                     notch.Show(NotchKind.Success, "Opened", app.DisplayName);
+                    if (then is { } next && RunningOf(app) is { } opened) await ChangeWindowAsync(opened, next);
                 }
                 else if (OthersWaiting())
                 {
@@ -432,7 +504,201 @@ async Task ExecuteAsync(CommandVerb verb, IReadOnlyList<AppEntry> apps)
                 if (await AskAsync($"force close {app.DisplayName}? Unsaved work will be lost."))
                     await ForceEndAsync(app);
                 break;
+            case CommandVerb.Maximize:
+            case CommandVerb.Minimize:
+            case CommandVerb.FullScreen:
+            case CommandVerb.Restore:
+            case CommandVerb.Shrink:
+                await ChangeWindowAsync(app, verb);
+                break;
         }
+    }
+}
+
+AppEntry? RunningOf(AppEntry app) => Running().FirstOrDefault(r => r.DisplayName.Equals(app.DisplayName, StringComparison.OrdinalIgnoreCase));
+
+async Task ChangeWindowAsync(AppEntry app, CommandVerb verb)
+{
+    notch.Show(NotchKind.Working, WindowVerbing(verb), app.DisplayName);
+    ReportWindow(await WindowState.ApplyAsync(app, verb), verb, app.DisplayName);
+}
+
+string WindowVerbing(CommandVerb verb) => verb switch { CommandVerb.Maximize => "Maximizing", CommandVerb.Minimize => "Minimizing", CommandVerb.FullScreen => "Going full screen", CommandVerb.Shrink => "Shrinking", _ => "Restoring" };
+string WindowVerbed(CommandVerb verb) => verb switch { CommandVerb.Maximize => "Maximized", CommandVerb.Minimize => "Minimized", CommandVerb.FullScreen => "Full screen", CommandVerb.Shrink => "Made smaller", _ => "Restored" };
+
+void ReportWindow(WindowOutcome outcome, CommandVerb verb, string name)
+{
+    switch (outcome)
+    {
+        case WindowOutcome.Done:
+            Console.WriteLine($"  {WindowVerbed(verb).ToLowerInvariant()} {name}");
+            notch.Show(NotchKind.Success, WindowVerbed(verb), name);
+            break;
+        case WindowOutcome.AlreadyDone:
+            Console.WriteLine($"  {name} is already {WindowVerbed(verb).ToLowerInvariant()}");
+            notch.Show(NotchKind.Success, $"Already {WindowVerbed(verb).ToLowerInvariant()}", name);
+            break;
+        case WindowOutcome.NoWindow:
+            Console.WriteLine($"  {name} has no window to change.");
+            notch.Show(NotchKind.Warning, "No window", name);
+            break;
+        case WindowOutcome.Denied:
+            Console.WriteLine($"  {name} runs as administrator, so Daxon cannot change its window.");
+            notch.Show(NotchKind.Warning, "Needs administrator", $"{name} runs as admin");
+            break;
+        default:
+            Console.WriteLine($"  {name} did not respond to {verb}.");
+            notch.Show(NotchKind.Warning, "Didn't change", $"{name} ignored the request");
+            break;
+    }
+}
+
+/// <summary>Finds the app a command names, asking "did you mean...?" when unsure. Null when nothing was chosen (the notch already says why).</summary>
+async Task<IReadOnlyList<AppEntry>?> ResolveAppsAsync(ParsedCommand cmd)
+{
+    var result = CommandInterpreter.Interpret(cmd, catalog.Apps, RunningAll, PriorOrNull());
+    if (result is { Kind: InterpretationKind.NotFound, Verb: CommandVerb.Open })
+    {
+        await catalog.RefreshAsync();
+        result = CommandInterpreter.Interpret(cmd, catalog.Apps, RunningAll, PriorOrNull());
+    }
+    Console.WriteLine($"  -> {result.Kind}: {result.Message}");
+    switch (result.Kind)
+    {
+        case InterpretationKind.Execute:
+            return result.Apps;
+        case InterpretationKind.Confirm:
+            foreach (var candidate in result.Apps)
+            {
+                if (await AskAsync($"{(cmd.Verb == CommandVerb.Move ? "move" : "open")} \"{candidate.DisplayName}\"?")) return [candidate];
+                if (QuestionSuperseded()) break;
+            }
+            return null;
+        case InterpretationKind.NotFound:
+            notch.Show(NotchKind.Error, "Not found", NotchPolicy.TailForDisplay(result.Message, 44));
+            return null;
+        default:
+            notch.Show(NotchKind.Warning, "Didn't catch that", NotchPolicy.TailForDisplay(cmd.Target, 40));
+            return null;
+    }
+}
+
+string DescribeDesktop(DesktopTarget t) => t.Where switch
+{
+    DesktopWhere.New => "a new desktop",
+    DesktopWhere.Next => "the next desktop",
+    DesktopWhere.Previous => "the previous desktop",
+    DesktopWhere.Current => "this desktop",
+    _ => $"desktop {t.Number}",
+};
+
+/// <summary>New desktop, go to a desktop, and move or open an app on one. Opening an app that is already running moves its window instead of starting a second copy.</summary>
+async Task HandleDesktopAsync(DesktopIntent intent)
+{
+    if (!Cfg().Commands.VirtualDesktops) { Blocked("Virtual desktops"); return; }
+    var where = DescribeDesktop(intent.Target);
+    Console.WriteLine($"  -> {intent.Action} {intent.App ?? (intent.Action == DesktopAction.Go ? "" : "this window")} {where}".Replace("  ", " "));
+    if (VirtualDesktops.UnsupportedReason is { } unsupported)
+    {
+        Console.WriteLine($"  {unsupported}. Virtual desktop commands need Windows 11 22H2 or later.");
+        notch.Show(NotchKind.Warning, "Desktops not supported", "Needs Windows 11 22H2 or later");
+        return;
+    }
+    if (dry) return;
+
+    if (intent.Action == DesktopAction.Close)
+    {
+        notch.Show(NotchKind.Working, "Closing desktop", where);
+        ReportDesktop(await Task.Run(() => VirtualDesktops.Close(intent.Target)), intent.Target, null, closing: true);
+        return;
+    }
+
+    if (intent.Action == DesktopAction.Go)
+    {
+        notch.Show(NotchKind.Working, intent.Target.Where == DesktopWhere.New ? "Creating desktop" : "Switching", where);
+        ReportDesktop(await Task.Run(() => VirtualDesktops.Go(intent.Target)), intent.Target, null);
+        return;
+    }
+
+    string name;
+    List<nint> windows;
+    if (intent.App is null)
+    {
+        if (AppWindows.Foreground() is not { } front) { notch.Show(NotchKind.Warning, "No window", "Nothing in front to move"); return; }
+        name = "This window";
+        windows = [front];
+    }
+    else if (intent.Action == DesktopAction.Move)
+    {
+        if (!Allowed(CommandVerb.Move)) { Blocked("Window control"); return; }
+        if (await ResolveAppsAsync(new ParsedCommand(CommandVerb.Move, intent.App, false)) is not { } apps) return;
+        name = apps[0].DisplayName;
+        windows = apps.SelectMany(a => AppWindows.HandlesOf(a.Id)).ToList();
+        if (windows.Count == 0) { notch.Show(NotchKind.Warning, "No window", $"{name} has no window to move"); return; }
+    }
+    else
+    {
+        if (!Allowed(CommandVerb.Open)) { Blocked("Opening apps"); return; }
+        if (await ResolveAppsAsync(new ParsedCommand(CommandVerb.Open, intent.App, false)) is not { } apps) return;
+        var app = apps[0];
+        name = app.DisplayName;
+        if (Cfg().Privacy.RememberUsage) usage.Record(app.DisplayName);
+        windows = RunningOf(app) is { } existing ? AppWindows.HandlesOf(existing.Id) : [];
+        if (windows.Count == 0)
+        {
+            notch.Show(NotchKind.Working, "Opening", name);
+            var tracker = AppTracker.Begin(app);
+            AppLauncher.Launch(app);
+            // Nothing launches straight onto a desktop: wait for the window, then move it.
+            for (int i = 0; i < 40 && windows.Count == 0 && !OthersWaiting(); i++)
+            {
+                await Task.Delay(400);
+                if (RunningOf(app) is { } started) windows = AppWindows.HandlesOf(started.Id);
+            }
+            _ = tracker.CompleteAsync(processMap, TimeSpan.FromSeconds(20));
+            if (windows.Count == 0) { notch.Show(NotchKind.Warning, "Launched", $"{name} · no window yet, not moved"); return; }
+            await Task.Delay(300); // let the window finish appearing before the shell moves it
+        }
+    }
+
+    notch.Show(NotchKind.Working, "Moving", $"{name} to {where}");
+    ReportDesktop(await Task.Run(() => VirtualDesktops.Move(windows, intent.Target)), intent.Target, name);
+}
+
+void ReportDesktop(DesktopResult r, DesktopTarget target, string? app, bool closing = false)
+{
+    switch (r.Status)
+    {
+        case DesktopStatus.Done when closing:
+            Console.WriteLine($"  closed desktop {r.Index}; its windows moved to a neighbouring desktop; {r.Count} left");
+            notch.Show(NotchKind.Success, "Desktop closed", $"Desktop {r.Index} · {r.Count} left");
+            break;
+        case DesktopStatus.LastDesktop:
+            Console.WriteLine("  this is the only desktop, so there is nothing to close.");
+            notch.Show(NotchKind.Warning, "Only one desktop", "The last desktop can't be closed");
+            break;
+        case DesktopStatus.Done:
+            Console.WriteLine(app is null ? $"  now on desktop {r.Index} of {r.Count}" : $"  moved {app} ({r.Moved} window(s)) to desktop {r.Index}; now on desktop {r.Index} of {r.Count}");
+            notch.Show(NotchKind.Success, app is null ? (target.Where == DesktopWhere.New ? "New desktop" : "Desktop " + r.Index) : "Moved", app is null ? $"Desktop {r.Index} of {r.Count}" : $"{app} · desktop {r.Index}");
+            break;
+        case DesktopStatus.AlreadyThere:
+            notch.Show(NotchKind.Success, "Already here", $"Desktop {r.Index} of {r.Count}");
+            break;
+        case DesktopStatus.NoSuchDesktop:
+            Console.WriteLine($"  there is no desktop {r.Index}; you have {r.Count}.");
+            notch.Show(NotchKind.Warning, $"No desktop {r.Index}", r.Count == 1 ? "You have one desktop" : $"You have {r.Count}");
+            break;
+        case DesktopStatus.AtEnd:
+            notch.Show(NotchKind.Warning, target.Where == DesktopWhere.Next ? "Last desktop" : "First desktop", $"Desktop {r.Index} of {r.Count}");
+            break;
+        case DesktopStatus.Unsupported:
+            Console.WriteLine($"  virtual desktops are not available: {r.Detail}");
+            notch.Show(NotchKind.Warning, "Desktops not supported", "Needs Windows 11 22H2 or later");
+            break;
+        default:
+            Console.WriteLine($"  virtual desktop command failed: {r.Detail}");
+            notch.Show(NotchKind.Warning, "Desktop command failed", NotchPolicy.TailForDisplay(r.Detail ?? "", 44));
+            break;
     }
 }
 
@@ -512,7 +778,7 @@ async Task<bool> AskAsync(string question, bool sticky = false, bool correctable
     }
 
     var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-    lock (pendingLock) { pendingAnswer?.TrySetResult(false); pendingAnswer = answer; pendingSticky = sticky; pendingCorrectable = correctable; pendingCorrection = null; }
+    lock (pendingLock) { pendingAnswer?.TrySetResult(false); pendingAnswer = answer; pendingSticky = sticky; pendingCorrectable = correctable; pendingCorrection = null; questionSuperseded = false; }
     Console.WriteLine($"  ? {question}  Say yes or no (or press Y / N)");
     bool byVoice = Cfg().Commands.VoiceAnswers;
     notch.Ask(char.ToUpperInvariant(question[0]) + question[1..], byVoice ? "Say yes or no, or press Y / N" : "Press Y or N");
@@ -622,13 +888,21 @@ async Task<string?> ListenForMessageAsync(string who)
 /// <summary>Found: the contact. Ambiguous: ask, and accept "no, Julian Glass" as a correction. Null when declined, unknown or unanswered.</summary>
 async Task<AppEntry?> ConfirmContactAsync(ContactResult resolved, IReadOnlyList<AppEntry> contacts)
 {
+    var asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     for (int attempt = 0; attempt < 3; attempt++)
     {
         if (resolved.Kind == ContactResolution.Found) return resolved.Contact;
         if (resolved.Kind != ContactResolution.Ambiguous) return null;
         if (await AskAsync($"use contact \"{resolved.Contact!.DisplayName}\"?", sticky: true, correctable: true)) return resolved.Contact;
+        asked.Add(resolved.Contact.DisplayName);
         string? correction; lock (pendingLock) { correction = pendingCorrection; pendingCorrection = null; }
-        if (correction is null) return null;
+        if (correction is null)
+        {
+            // A plain "no": offer the next closest contact, if one is close enough, instead of giving up.
+            if (QuestionSuperseded() || resolved.Candidates.FirstOrDefault(c => !asked.Contains(c.DisplayName)) is not { } next) return null;
+            resolved = new ContactResult(ContactResolution.Ambiguous, next, resolved.Candidates);
+            continue;
+        }
         Console.WriteLine($"  -> Looking for \"{correction}\" instead");
         resolved = ContactResolver.Resolve(correction, contacts);
         if (resolved.Kind == ContactResolution.NotFound)
@@ -731,6 +1005,9 @@ async Task ComposeWhatsAppAsync(string spokenName, bool mustBeContact)
     await ConfirmAndSendAsync(waApp, who, body);
 }
 
+/// <summary>True when the last question was dropped because the user said a different command. Asking the next candidate then would be wrong: they have moved on.</summary>
+bool QuestionSuperseded() { lock (pendingLock) return questionSuperseded; }
+
 /// <summary>If a question is waiting and the utterance is a yes/no, answer it. A different command cancels the question.</summary>
 bool HandledAsAnswer(string text)
 {
@@ -746,14 +1023,15 @@ bool HandledAsAnswer(string text)
         notch.Remind(byVoice ? "Didn't catch that · say yes or no, or press Y / N" : "Press Y or N");
         return true;
     }
-    if (!byVoice) { waiting.TrySetResult(false); return false; } // keyboard-only: speech is a new command
+    if (!byVoice) { Supersede(waiting); return false; } // keyboard-only: speech is a new command
 
     switch (ConfirmationParser.Parse(text))
     {
         case Answer.Yes: waiting.TrySetResult(true); return true;
         case Answer.No: waiting.TrySetResult(false); return true;
     }
-    if (correctable && ConfirmationParser.Correction(text) is { } name)
+    // "no, Ragul Class", or just "Ragul Class" / "send a message to Ragul Class" said again after a misheard name.
+    if (correctable && (ConfirmationParser.Correction(text) ?? ContactResolver.NameFromReply(text, ContactStore.Load())) is { } name)
     {
         lock (pendingLock) pendingCorrection = name;
         waiting.TrySetResult(false);
@@ -766,8 +1044,14 @@ bool HandledAsAnswer(string text)
         notch.Remind($"Heard “{NotchPolicy.TailForDisplay(text, 18)}” · say yes or no");
         return true;
     }
-    waiting.TrySetResult(false); // something else was said: drop the question, run the new command
+    Supersede(waiting); // something else was said: drop the question, run the new command
     return false;
+}
+
+void Supersede(TaskCompletionSource<bool> question)
+{
+    lock (pendingLock) questionSuperseded = true;
+    question.TrySetResult(false);
 }
 
 /// <summary>Queues a command behind the ones already running or waiting.</summary>
@@ -1013,6 +1297,9 @@ async Task HearAsync(Utterance heard)
     if (ConfirmationParser.IsBareAnswer(text))
     {
         bool working = Volatile.Read(ref commandsInFlight) > 0;
+        // In an open WhatsApp chat a plain "ok" or "yes" is something to say, not an answer to nothing. (Not while a command is still
+        // working: it may be about to ask a question.)
+        if (!working && await TryTypeInChatAsync(text)) return;
         Console.WriteLine(working ? "  (no question yet: answer once it is asked)" : "  (nothing to answer)");
         notch.Show(NotchKind.Warning, working ? "No question yet" : "Nothing to answer", working ? "Answer once it is asked" : $"Heard “{NotchPolicy.TailForDisplay(text, 24)}”");
         return;

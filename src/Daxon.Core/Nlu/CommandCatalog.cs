@@ -9,19 +9,20 @@ public sealed record CatalogEntry(
     IReadOnlyList<string> Examples, IReadOnlyList<string> Aliases, IReadOnlyList<string> Keywords,
     CommandFeature Feature);
 
-public enum CommandFeature { OpenApps, CloseApps, ForceClose, ChromeSearch, WhatsApp, SystemSettings, Always }
+public enum CommandFeature { OpenApps, CloseApps, ForceClose, WindowControl, VirtualDesktops, ChromeSearch, WhatsApp, SystemSettings, Always }
 
 /// <summary>Everything Daxon supports. Windows tools and settings pages come straight from <see cref="SystemSettings.All"/>, so the list can never drift from what really works.</summary>
 public static class CommandCatalog
 {
     public const string GroupApps = "Apps";
+    public const string GroupWindows = "Windows & desktops";
     public const string GroupWeb = "Web & messaging";
     public const string GroupTools = "Windows tools";
     public const string GroupPages = "Settings pages";
     public const string GroupSecurity = "Windows Security";
     public const string GroupAnswers = "Answers";
 
-    public static readonly IReadOnlyList<string> Groups = [GroupApps, GroupWeb, GroupTools, GroupPages, GroupSecurity, GroupAnswers];
+    public static readonly IReadOnlyList<string> Groups = [GroupApps, GroupWindows, GroupWeb, GroupTools, GroupPages, GroupSecurity, GroupAnswers];
 
     private static readonly string[] None = [];
 
@@ -43,6 +44,27 @@ public static class CommandCatalog
             E(GroupApps, "Force close an app", "Ends the app immediately, so unsaved work is lost. Daxon always asks you to confirm.",
                 ["force close Notepad", "kill Chrome", "terminate Cursor"], CommandFeature.ForceClose,
                 ["force quit", "kill", "terminate"], ["frozen", "stuck", "not responding", "hung", "crash"]),
+
+            E(GroupWindows, "Maximize or full screen", "Maximize fills the screen above the taskbar. Full screen uses the app's own full screen (F11 in browsers) and maximizes everything else. Say “open Chrome full screen” to do it as it opens.",
+                ["maximize Chrome", "make Spotify full screen", "open Chrome full screen", "make it bigger"], CommandFeature.WindowControl,
+                ["maximise", "fullscreen", "full screen", "enlarge", "expand"], ["big", "bigger", "fill the screen"]),
+            E(GroupWindows, "Minimize or hide", "Sends the window to the taskbar. “Hide” is the same as “minimize”, so the taskbar button always brings it back.",
+                ["minimize Chrome", "hide Spotify", "send Chrome to the taskbar", "get this out of the way"], CommandFeature.WindowControl,
+                ["minimise", "hide", "park"], ["small", "smaller", "taskbar", "away", "out of the way"]),
+            E(GroupWindows, "Restore a window", "Brings a minimized window back, or returns a maximized one to its normal size.",
+                ["restore Chrome", "bring Chrome back", "exit full screen", "restore down"], CommandFeature.WindowControl, null, ["unminimize", "unmaximize", "unhide", "windowed mode", "normal size"]),
+            E(GroupWindows, "Show desktop", "Minimizes every window. Say it again and they come back. “Show Chrome” is not used for this: it is ambiguous, so it is left alone.",
+                ["show desktop", "minimize everything", "hide all the windows"], CommandFeature.WindowControl, null, ["clear the screen", "desktop"]),
+            E(GroupWindows, "New desktop", "Creates a virtual desktop and switches to it.",
+                ["new desktop", "another desktop", "give me a new desktop"], CommandFeature.VirtualDesktops, null, ["virtual", "workspace", "space", "task view", "add", "fresh", "blank"]),
+            E(GroupWindows, "Switch desktop", "Goes straight to a desktop by number, or to the next or previous one.",
+                ["go to desktop 2", "second desktop", "last desktop", "next desktop", "other desktop"], CommandFeature.VirtualDesktops, null, ["virtual", "workspace", "space", "task view", "left", "right"]),
+            E(GroupWindows, "Move an app to a desktop", "Moves every window of an app to a desktop and switches there. “This” means the window in front.",
+                ["move Chrome to desktop 2", "send Spotify to a new desktop", "Chrome to desktop 2", "throw this on the other desktop"], CommandFeature.VirtualDesktops, ["send", "throw", "stick", "shift"], ["virtual", "workspace"]),
+            E(GroupWindows, "Open an app on a desktop", "Opens the app and puts its window on that desktop. If the app is already open, its window is moved instead of starting a second copy.",
+                ["open Notepad on desktop 2", "put Notepad on desktop 2", "run Notepad on a new desktop"], CommandFeature.VirtualDesktops, ["run", "put"], ["virtual", "workspace"]),
+            E(GroupWindows, "Close a desktop", "Removes a desktop. Its windows move to a neighbouring desktop and nothing is closed. “Close desktop” alone is not used, because it could mean an app.",
+                ["close this desktop", "close desktop 2", "close the last desktop"], CommandFeature.VirtualDesktops, ["remove", "delete"], ["get rid of", "drop"]),
 
             E(GroupWeb, "Search in Chrome", "Opens Chrome with a Google search for what you said.",
                 ["search Chrome for best mechanical keyboard", "google weather in Pune", "look up cats on Chrome", "open Chrome and search for YouTube"], CommandFeature.ChromeSearch,

@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Window control by voice: maximize, minimize (hide is the same, so the taskbar button always brings the window back), restore, and full screen (F11 in browsers, Win+Shift+Enter for Store apps, maximize elsewhere). "Open Chrome full screen" does it as the app opens, and "this window" means the one in front.
+- Virtual desktops by voice: new desktop, go to desktop N, next and previous, move an app to a desktop, and open an app on a desktop. Uses the shell's own desktop service in-process (no admin, no injected keys) and supports Windows 11 22H2 and later; the Commands page has switches for both.
+- Everyday wording for windows and desktops: "make it bigger", "send Chrome to the taskbar", "bring Chrome back", "exit full screen", "make it smaller" (restores a maximized window, otherwise minimizes), "show desktop" and "minimize everything" (Win+D, so saying it again brings the windows back), "another desktop", "second desktop", "last desktop", "other desktop", "Chrome to desktop 2", "put Notepad on desktop 2" (opens it if it is closed) and "close this desktop". "Show Chrome", "zoom Chrome", snap, and a bare "close desktop" are left alone on purpose.
+- Type in an open chat: with a WhatsApp chat open in front, anything you say that is not a command is typed into the message box (never sent), and saying "send" within two minutes sends it. A short failed command like "open chrmoe" is not typed. Turn it off on the Commands page.
 - Hold Ctrl+Win to talk: open, launch, close, quit and force-close (with a question first) apps by voice.
 - Windows settings and tools shortcuts ("open power plan", "open device manager", ...).
 - Chrome search ("search Chrome for ...").

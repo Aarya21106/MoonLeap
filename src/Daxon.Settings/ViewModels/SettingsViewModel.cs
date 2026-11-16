@@ -62,7 +62,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
         Guide = new GuideViewModel(IsEnabled);
         PropertyChanged += (_, e) =>
         {
-            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is nameof(OpenApps) or nameof(CloseApps) or nameof(ForceClose) or nameof(ChromeSearch) or nameof(WhatsApp) or nameof(SystemSettings))
+            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is nameof(OpenApps) or nameof(CloseApps) or nameof(ForceClose) or nameof(WindowControl) or nameof(VirtualDesktops) or nameof(ChromeSearch) or nameof(WhatsApp) or nameof(SystemSettings))
                 Guide.Refresh(); // the "Off" tags follow the switches
         };
     }
@@ -74,6 +74,8 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
         CommandFeature.OpenApps => _s.Commands.OpenApps,
         CommandFeature.CloseApps => _s.Commands.CloseApps,
         CommandFeature.ForceClose => _s.Commands.ForceClose,
+        CommandFeature.WindowControl => _s.Commands.WindowControl,
+        CommandFeature.VirtualDesktops => _s.Commands.VirtualDesktops,
         CommandFeature.ChromeSearch => _s.Commands.ChromeSearch,
         CommandFeature.WhatsApp => _s.Commands.WhatsApp,
         CommandFeature.SystemSettings => _s.Commands.SystemSettings,
@@ -126,8 +128,11 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     public bool OpenApps { get => _s.Commands.OpenApps; set => Set(_s.Commands.OpenApps, value, v => _s.Commands.OpenApps = v); }
     public bool CloseApps { get => _s.Commands.CloseApps; set => Set(_s.Commands.CloseApps, value, v => _s.Commands.CloseApps = v); }
     public bool ForceClose { get => _s.Commands.ForceClose; set => Set(_s.Commands.ForceClose, value, v => _s.Commands.ForceClose = v); }
+    public bool WindowControl { get => _s.Commands.WindowControl; set => Set(_s.Commands.WindowControl, value, v => _s.Commands.WindowControl = v); }
+    public bool VirtualDesktops { get => _s.Commands.VirtualDesktops; set => Set(_s.Commands.VirtualDesktops, value, v => _s.Commands.VirtualDesktops = v); }
     public bool ChromeSearch { get => _s.Commands.ChromeSearch; set => Set(_s.Commands.ChromeSearch, value, v => _s.Commands.ChromeSearch = v); }
     public bool WhatsApp { get => _s.Commands.WhatsApp; set => Set(_s.Commands.WhatsApp, value, v => _s.Commands.WhatsApp = v); }
+    public bool TypeInWhatsAppChat { get => _s.Commands.TypeInWhatsAppChat; set => Set(_s.Commands.TypeInWhatsAppChat, value, v => _s.Commands.TypeInWhatsAppChat = v); }
     public bool SystemSettings { get => _s.Commands.SystemSettings; set => Set(_s.Commands.SystemSettings, value, v => _s.Commands.SystemSettings = v); }
     public bool VoiceAnswers { get => _s.Commands.VoiceAnswers; set => Set(_s.Commands.VoiceAnswers, value, v => _s.Commands.VoiceAnswers = v); }
     public int AnswerTimeoutSeconds { get => _s.Commands.AnswerTimeoutSeconds; set => Set(_s.Commands.AnswerTimeoutSeconds, value, v => _s.Commands.AnswerTimeoutSeconds = v); }

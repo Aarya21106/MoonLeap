@@ -131,3 +131,65 @@ Quit WhatsApp WhatsApp WhatsApp.	quit|app:WhatsApp
 Search Chrome for How to Fix a Flat Tire	search|web
 Search Chrome for best mechanical keyboards	search|web
 Search Chrome for weather in Delhi.	search|web
+# --- ordinary speech and misheard desktop commands that must never act (from the user's live logs) ---
+No, what about	none
+No what about it	none
+what about	none
+Move whatsapp to disturb.	none
+put spotify on	none
+take notepad to	none
+What time is it?	none
+Okay bro, what the hell?	none
+I think that looks right.	none
+Yes. No, actually no, no, no.	none
+Okay, now we are going to test things.	none
+the weather is nice today	none
+# --- desktops ---
+Desktop one	desktop|go:number1
+Desktop One.	desktop|go:number1
+desktop two	desktop|go:number2
+New desktop	desktop|go:new
+Close Desktop Two.	desktop|close:number2
+Close desktop too.	desktop|close:number2
+go to desktop 3	desktop|go:number3
+next desktop	desktop|go:next
+Move VS Code to Desktop 2.	desktop|move:number2
+Move WhatsApp WhatsApp WhatsApp to Desktop 2	desktop|move:number2
+# --- window state ---
+Maximize Chrome	maximize|app:Google Chrome
+minimise Spotify	minimize|app:Spotify
+hide notepad	minimize|app:Notepad
+make chrome full screen	fullscreen|app:Google Chrome
+# --- a mumbled verb still works for settings pages ---
+Flowers power plant.	close|settings:Power Options
+Create Desktop 2	desktop|go:new
+Move File Explorer to District 1.	desktop|move:number1
+Move File Explorer to Desktop One.	desktop|move:number1
+Move WhatsApp to Desktop 2	desktop|move:number2
+Open calculator in desktop 2	desktop|open:number2
+# --- spoken window and desktop phrasings ---
+make chrome big	maximize|app:Google Chrome
+make Chrome bigger	maximize|app:Google Chrome
+Spotify bigger	maximize|app:Spotify
+send Chrome to the taskbar	minimize|app:Google Chrome
+Chrome to the taskbar	minimize|app:Google Chrome
+park Spotify	minimize|app:Spotify
+bring Chrome back	restore|app:Google Chrome
+Chrome full screen mode	fullscreen|app:Google Chrome
+make spotify smaller	shrink|app:Spotify
+another desktop	desktop|go:new
+second desktop	desktop|go:number2
+the last desktop	desktop|go:last
+switch desktop	desktop|go:other
+throw Chrome on desktop 2	desktop|move:number2
+Chrome to desktop 2	desktop|move:number2
+put Notepad on desktop 2	desktop|open:number2
+run Notepad on desktop 2	desktop|open:number2
+get rid of this desktop	desktop|close:current
+show desktop	desktop|show
+call mom back	whatsapp_call
+go back	none
+Messier Julian Class.	whatsapp_loose
+Tell Brian Class that he is late	whatsapp_message
+Search for Danus tidy window What the fuck, bro? What do you mean by danas?	none
+D1.	desktop|go:number1

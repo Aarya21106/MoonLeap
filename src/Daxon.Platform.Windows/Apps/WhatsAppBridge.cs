@@ -109,6 +109,9 @@ public static partial class WhatsAppBridge
         return true;
     }
 
+    /// <summary>True when WhatsApp has the foreground, so a chat that is open there would receive typed text.</summary>
+    public static bool IsFocused => IsWhatsAppFocused();
+
     private static bool IsWhatsAppFocused() =>
         KeyboardInjector.ForegroundProcessName()?.Contains("whatsapp", StringComparison.OrdinalIgnoreCase) == true;
 }

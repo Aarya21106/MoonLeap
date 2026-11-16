@@ -465,8 +465,11 @@
                         <c:ToggleCard Icon="&#xE8A7;" Title="Open apps" Description="Starts an app, or brings it to the front." Example="“Open Spotify”" IsChecked="{Binding OpenApps}" />
                         <c:ToggleCard Icon="&#xE8BB;" Title="Close and quit apps" Description="Apps can still ask you to save." Example="“Close Chrome”" IsChecked="{Binding CloseApps}" />
                         <c:ToggleCard Icon="&#xE7BA;" Title="Force close" Description="Unsaved work is lost. Daxon always asks first." Example="“Force close Cursor”" IsChecked="{Binding ForceClose}" />
+                        <c:ToggleCard Icon="&#xE740;" Title="Window control" Description="Maximize, minimize, hide, restore and full screen." Example="“Maximize Chrome”" IsChecked="{Binding WindowControl}" />
+                        <c:ToggleCard Icon="&#xE7F4;" Title="Virtual desktops" Description="New desktop, switch desktop, open or move an app on a desktop." Example="“Move Chrome to desktop 2”" IsChecked="{Binding VirtualDesktops}" />
                         <c:ToggleCard Icon="&#xE721;" Title="Search in Chrome" Description="Opens a web search in Chrome." Example="“Search Chrome for…”" IsChecked="{Binding ChromeSearch}" />
                         <c:ToggleCard Icon="&#xE8BD;" Title="WhatsApp" Description="Opens a chat or pre-fills a message. You press Enter to send." Example="“Message Mom on WhatsApp”" IsChecked="{Binding WhatsApp}" />
+                        <c:ToggleCard Icon="&#xE70F;" Title="Type in an open chat" Description="In a WhatsApp chat that is open in front, what you say that is not a command is typed into the message box. Say “send” to send it." Example="“I'll be there in five minutes”" IsChecked="{Binding TypeInWhatsAppChat}" />
                         <c:ToggleCard Icon="&#xE713;" Title="Windows settings and tools" Description="Settings pages and built-in tools." Example="“Open Wi-Fi settings”" IsChecked="{Binding SystemSettings}" />
                     </c:AdaptiveGrid>
 

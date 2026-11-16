@@ -54,12 +54,22 @@ public static class SoundMatcher
 
     private static readonly char R = C("R");
 
+    /// <summary>
+    /// Pairs that speakers of Indian English, and anyone speaking quickly, swap without noticing: "v" and "w" ("wall red" for "Valorant"),
+    /// and the "th" sounds that become "t" and "d" ("tin" for "thin"). A recogniser trained mostly on other accents lands on the near one.
+    /// </summary>
+    private static readonly HashSet<(char, char)> Interchangeable =
+    [
+        (C("V"), C("W")), (C("TH"), C("T")), (C("DH"), C("D")), (C("TH"), C("D")), (C("DH"), C("T")),
+    ];
+
     private static double Substitution(char a, char b)
     {
         if (a == b) return 0;
         bool ca = Consonants.TryGetValue(a, out var x), cb = Consonants.TryGetValue(b, out var y);
         if (ca && cb)
         {
+            if (Interchangeable.Contains((a, b)) || Interchangeable.Contains((b, a))) return 0.12;
             double manner = 0.12 * Math.Abs((int)x.Manner - (int)y.Manner);
             double place = Math.Min(0.3, 0.1 * Math.Abs(x.Place - y.Place));
             double voice = x.Voiced == y.Voiced ? 0 : 0.15;

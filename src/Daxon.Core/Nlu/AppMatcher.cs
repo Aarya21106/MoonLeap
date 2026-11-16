@@ -56,7 +56,9 @@ public static class AppMatcher
         var other = SoundMatcher.Encode(candidateWords);
         double sound = SoundMatcher.Similarity(heard, other);
         // A match on one or two sounds proves little, so it cannot reach "certain".
-        if (Math.Min(heard.Length, other.Length) < 3) sound *= 0.6;
+        int shortest = Math.Min(heard.Length, other.Length);
+        if (shortest < 3) sound *= 0.6;
+        else if (shortest == 3) sound *= 0.85; // "tab" is not "date": three sounds are thin evidence
         return Math.Max(sound, Phonetics.Blend(spoken.Squashed, squashed) * 0.85);
     }
 }

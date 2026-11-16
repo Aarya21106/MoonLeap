@@ -153,7 +153,7 @@ public static partial class SystemSettings
     public static SettingsTarget? FromEntry(AppEntry entry) =>
         entry.Id.StartsWith(IdPrefix, StringComparison.Ordinal) ? All.FirstOrDefault(t => t.Name == entry.Id[IdPrefix.Length..]) : null;
 
-    [GeneratedRegex(@"^(?<v>open|show|launch|start|go to|take me to|pull up|bring up|change|edit|set|set up|adjust|manage|configure|view|check|close|closed|closing|quit|exit|shut down|shut|stop|end)\s+(?:the\s+|my\s+|up\s+)*(?<t>.+)$")]
+    [GeneratedRegex(@"^(?<v>open|show|launch|start|go to|take me to|pull up|bring up|change|edit|set|set up|adjust|manage|configure|view|check for|check|close|closed|closing|quit|exit|shut down|shut|stop|end)\s+(?:the\s+|my\s+|up\s+)*(?<t>.+)$")]
     private static partial Regex Request();
 
     [GeneratedRegex(@"\s+(?:window|panel|page|dialog|menu|screen|app|settings|setting)$")]

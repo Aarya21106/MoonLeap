@@ -18,6 +18,17 @@ public sealed record WhatsAppCallIntent(string Contact, bool Video) : Intent;
 public sealed record WhatsAppGroupIntent(string Group, string? Text) : Intent;
 public sealed record SystemSettingsIntent(SettingsTarget Target, bool Close = false) : Intent;
 
+/// <summary>"go to desktop 2", "new desktop", "move Chrome to desktop 2", "open Notepad on a new desktop". Create is Go to a New desktop.</summary>
+/// <summary>Close removes a desktop; its windows move to a neighbouring one, nothing is closed. Current is only used by Close ("close this desktop").</summary>
+public enum DesktopAction { Go, Move, Open, Close }
+/// <summary>Last is the highest-numbered desktop; Other is "the other desktop" (with two, the one you are not on).</summary>
+public enum DesktopWhere { Number, New, Next, Previous, Current, Last, Other }
+public readonly record struct DesktopTarget(DesktopWhere Where, int Number = 0);
+/// <param name="App">The app named, or null for the window in front ("move this to desktop 2").</param>
+public sealed record DesktopIntent(DesktopAction Action, DesktopTarget Target, string? App = null) : Intent;
+/// <summary>"show desktop", "minimize everything": every window out of the way. Said again, the windows come back.</summary>
+public sealed record ShowDesktopIntent : Intent;
+
 /// <summary>Turns a transcript into an intent. More specific patterns (WhatsApp, web search) are tried before app commands.</summary>
 public static partial class IntentParser
 {
@@ -36,7 +47,7 @@ public static partial class IntentParser
     [GeneratedRegex(@"^(?<v>video\s+call|video\s+chat|whats\s?app\s+video\s+call)\s+(?<c>.+?)(?:\s+(?:on|in|via|using|over|through)\s+whats\s?app)?$", Opt)]
     private static partial Regex VideoCall();
 
-    [GeneratedRegex(@"^(?:(?:voice|whats\s?app)\s+)?(?:call|ring|dial|phone)\s+(?<c>.+?)(?:\s+(?:on|in|via|using|over|through)\s+whats\s?app)?(?<v>\s+(?:with|on|using|over)\s+video)?$", Opt)]
+    [GeneratedRegex(@"^(?:(?:(?:voice|whats\s?app)\s+)?(?:call|ring|dial|phone)|whats\s?app\s+called)\s+(?<c>.+?)(?:\s+(?:on|in|via|using|over|through)\s+whats\s?app)?(?<v>\s+(?:with|on|using|over)\s+video)?$", Opt)]
     private static partial Regex VoiceCall();
 
     // "send a message to Julian Class", "send a message to Mom. Tell her I'm late", "write a WhatsApp message to Mom saying hi"
@@ -61,6 +72,18 @@ public static partial class IntentParser
     // No "WhatsApp" said: "message Julian Class say hi", "text Mom saying I'm late"
     [GeneratedRegex(@"^" + Send + @"\s+(?<c>.+?)\s+(?:saying|say|says|that says)\s+[,:]?\s*(?<m>\S.*)$", Opt)]
     private static partial Regex MessageSayingBare();
+
+    // "message Julian Class. Tell him that you are late", "message Brian that he is late": the words to send follow a "tell him" or "that".
+    [GeneratedRegex(@"^(?:message|msg|text)\s+(?<c>[^.!?]+?)(?:[.,]\s*|\s+)(?:and\s+)?(?:tell\s+(?:him|her|them)(?:\s+(?:that|to))?|that)\s+(?<m>\S.*)$", Opt)]
+    private static partial Regex MessageTell();
+
+    // "tell Brian Class that he is late"
+    [GeneratedRegex(@"^tell\s+(?!(?:him|her|them|me|us|you|everyone|everybody|someone|somebody)\b)(?<c>[^.!?]+?)\s+(?:that|to)\s+(?<m>\S.*)$", Opt)]
+    private static partial Regex TellContact();
+
+    // "send a message to Print Class. Hi from Daxon": the words to send follow the name after a pause. (Not when they start with say/tell: ComposeMessage reads those.)
+    [GeneratedRegex(@"^(?:send|write|compose|draft)\s+(?:an?\s+)?(?:whats\s?app\s+)?(?:message|text|msg)\s+(?:to|for)\s+(?<c>[^.!?,]+?)(?:\s+(?:on|in|via)\s+whats\s?app)?[.,!]\s+(?!(?:and\s+)?(?:say|saying|says|tell|that)\b)(?<m>\S.*)$", Opt)]
+    private static partial Regex ComposeThenBody();
 
     // "message Julian Class", "message Julian Class hi from Daxon"
     [GeneratedRegex(@"^(?:message|msg|text)\s+(?<w>\S.*)$", Opt)]
@@ -94,17 +117,27 @@ public static partial class IntentParser
     [GeneratedRegex(@"^(?:google|look up|search(?:\s+for)?)\s+(?<q>.+)$", Opt)]
     private static partial Regex SearchGeneric();
 
+    // "search my email for the invoice", "search for notes in my files": the user's own things, not a Google search.
+    [GeneratedRegex(@"[?!]\s+\S|^(?:\S+\s+){12,}\S+$|^(?:my|your)\b|\b(?:in|on|from|through|across)\s+(?:my|the)\s+(?:e-?mails?|inbox|files?|folders?|computer|pc|laptop|phone|drive|documents|downloads|messages|notes|calendar)\b", Opt)]
+    private static partial Regex SearchesSomewhereElse();
+
     [GeneratedRegex(@"[\s.,!?;:]+$")] private static partial Regex TrailingPunctuation();
+    /// <summary>"um desktop 1": hesitations are not part of the command, and the patterns here read the raw words.</summary>
+    [GeneratedRegex(@"\b(?:um+|uh+|er+m?|hmm+|ah+)\b[,.]?\s*", Opt)] private static partial Regex Hesitations();
     [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay)[,\s]+)?(?:daxon[,\s]+)?(?:(?:please|kindly)[,\s]+)?(?:(?:can|could|would|will) you\s+)?(?:(?:i (?:want|need|would like|wanna|['’]d like) you to|go ahead and|let['’]?s|just)\s+)?(?:(?:please|kindly)[,\s]+)?", Opt)]
     private static partial Regex LeadingPoliteness();
 
     public static Intent? Parse(string transcript)
     {
-        var raw = TrailingPunctuation().Replace(LeadingPoliteness().Replace(transcript.Trim(), ""), "").Trim();
+        var raw = TrailingPunctuation().Replace(LeadingPoliteness().Replace(Hesitations().Replace(transcript, " ").Trim(), ""), "").Trim();
         if (raw.Length == 0) return null;
+        raw = HeardAsMessage(raw);
 
+        if (ParseDesktop(raw) is { } desktop) return desktop;
+        if (IsShowDesktop(transcript)) return new ShowDesktopIntent();
         if (Match(VideoCall(), raw) is { } v1) return new WhatsAppCallIntent(Name(v1, "c"), true);
         if (Match(VoiceCall(), raw) is { } v2) return new WhatsAppCallIntent(Name(v2, "c"), v2.Groups["v"].Success);
+        if (Match(ComposeThenBody(), raw) is { } k0) return new WhatsAppMessageIntent(Name(k0, "c"), Body(k0));
         if (Match(ComposeMessage(), raw) is { } k1)
             return k1.Groups["m"].Success ? new WhatsAppMessageIntent(Name(k1, "c"), Body(k1)) : new WhatsAppComposeIntent(Name(k1, "c"));
         if (Match(MessageGroup(), raw) is { } g1) return new WhatsAppGroupIntent(Name(g1, "g"), Body(g1));
@@ -113,6 +146,8 @@ public static partial class IntentParser
         if (Match(MessageOnWhatsApp(), raw) is { } m1) return new WhatsAppMessageIntent(Name(m1, "c"), Body(m1));
         if (Match(MessageSaying(), raw) is { } m2) return new WhatsAppMessageIntent(Name(m2, "c"), Body(m2));
         if (Match(MessageSayingBare(), raw) is { } m3) return new WhatsAppMessageIntent(Name(m3, "c"), Body(m3));
+        if (Match(MessageTell(), raw) is { } m4) return new WhatsAppMessageIntent(Name(m4, "c"), Body(m4));
+        if (Match(TellContact(), raw) is { } m5) return new WhatsAppMessageIntent(Name(m5, "c"), Body(m5));
         if (Match(ComposeOnWhatsApp(), raw) is { } k2) return new WhatsAppComposeIntent(Name(k2, "c"));
         if (Match(OpenChat(), raw) is { } c1) return new WhatsAppChatIntent(Name(c1, "c"));
         if (Match(ChatOnWhatsApp(), raw) is { } c2) return new WhatsAppChatIntent(Name(c2, "c"));
@@ -120,7 +155,7 @@ public static partial class IntentParser
         if (Match(SearchForOnWhatsApp(), raw) is { } w2) return new WhatsAppSearchIntent(Name(w2, "q"));
 
         foreach (var rx in new[] { OpenChromeAndSearch(), SearchChromeFor(), SearchForOnChrome(), SearchGeneric() })
-            if (Match(rx, raw) is { } s) return new WebSearchIntent(Name(s, "q"));
+            if (Match(rx, raw) is { } s && !(rx == SearchGeneric() && SearchesSomewhereElse().IsMatch(Name(s, "q")))) return new WebSearchIntent(Name(s, "q"));
 
         if (Match(MessageLoose(), raw) is { } l1) return new WhatsAppLooseIntent(Name(l1, "w"));
 
@@ -129,7 +164,21 @@ public static partial class IntentParser
         var app = CommandParser.Parse(transcript);
         if (app is not null) return new AppIntent(app);
         // The first word is not a verb: it may be a mumbled one ("Claude display settings"); the interpreter decides which verb fits.
-        return CommandParser.GuessVerbs(transcript) is [var guess, ..] ? new AppIntent(guess.Command) : null;
+        // Only if the first word sounds at least a little like open, close or quit; "the desktop is messy" is just talking.
+        return CommandParser.GuessVerbs(transcript) is [var guess, ..] and var guesses && guesses.Any(g => g.VerbSound >= CommandInterpreter.MinGuessedVerbSound) ? new AppIntent(guess.Command) : null;
+    }
+
+    /// <summary>"Messier Julian Class" and "massage Mom" are the verb "message" misheard: a first word that sounds like it is read as it.</summary>
+    private static string HeardAsMessage(string raw)
+    {
+        int space = raw.IndexOf(' ');
+        if (space < 5) return raw;
+        var first = raw[..space];
+        var word = first.ToLowerInvariant();
+        if (word is "message" or "messages" or "messy" or "messes" or "massive" or "masses" or "mission" or "missiles") return raw;
+        // Spelled like "mes…"/"mas…" and sounding at least roughly like "message": "messier", "massage", "mesage".
+        bool looksLike = word.Length is >= 6 and <= 8 && (word.StartsWith("mes", StringComparison.Ordinal) || word.StartsWith("mas", StringComparison.Ordinal));
+        return looksLike && word.All(char.IsAsciiLetter) && SoundMatcher.Compare(word, "message") >= 0.6 ? "message" + raw[space..] : raw;
     }
 
     private static Match? Match(Regex rx, string text) => rx.Match(text) is { Success: true } m ? m : null;

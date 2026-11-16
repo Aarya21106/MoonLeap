@@ -95,3 +95,6 @@ ApplicationActivationManager
 IApplicationActivationManager
 GET_WINDOW_CMD
 ACTIVATEOPTIONS
+IsZoomed
+GetWindowRect
+MonitorFromWindow

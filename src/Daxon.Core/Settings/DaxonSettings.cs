@@ -48,8 +48,14 @@ public sealed class CommandSettings
     public bool OpenApps { get; set; } = true;
     public bool CloseApps { get; set; } = true;
     public bool ForceClose { get; set; } = true;
+    /// <summary>Maximize, minimize, hide, restore and full screen.</summary>
+    public bool WindowControl { get; set; } = true;
+    /// <summary>New desktop, switch desktop, and open or move an app on a desktop.</summary>
+    public bool VirtualDesktops { get; set; } = true;
     public bool ChromeSearch { get; set; } = true;
     public bool WhatsApp { get; set; } = true;
+    /// <summary>In a WhatsApp chat that is open in front, words that are not a command are typed into the message box (never sent); "send" sends them.</summary>
+    public bool TypeInWhatsAppChat { get; set; } = true;
     public bool SystemSettings { get; set; } = true;
     /// <summary>Answer "did you mean...?" by saying yes or no. Off means keyboard only (Y / N).</summary>
     public bool VoiceAnswers { get; set; } = true;

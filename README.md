@@ -58,6 +58,9 @@ Hold **Ctrl+Win** and speak. Daxon transcribes when you release.
 | :-- | :-- |
 | "open V S Code", "launch Spotify" | Opens the app, even if its name was misheard |
 | "close Chrome", "close all browsers", "quit Notepad" | Closes apps; "force close X" asks first |
+| "maximize Chrome", "make Spotify full screen", "hide Spotify", "restore Chrome", "open Chrome full screen" | Changes a window. Hide is minimize, so the taskbar button always brings it back. "This window" means the one in front |
+| "new desktop", "go to desktop 2", "next desktop" | Virtual desktops (Windows 11 22H2 or later) |
+| "move Chrome to desktop 2", "open Notepad on a new desktop" | Moves an app's windows to a desktop and switches there; an app that is already open is moved, not started twice |
 | "open power plan", "open device manager", "open Wi-Fi settings" | Opens Windows settings and tools from a fixed allowlist ([`SystemSettings.cs`](src/Daxon.Platform.Windows)) |
 | "search Chrome for best mechanical keyboard" | Searches in Chrome ("open Chrome and search for ..." works too) |
 | "open WhatsApp chat with Mom" | Opens the chat |

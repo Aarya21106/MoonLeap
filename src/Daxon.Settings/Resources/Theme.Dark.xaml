@@ -20,7 +20,6 @@
     <SolidColorBrush x:Key="Brush.SwitchOffHover" Color="#FF404040" />
     <SolidColorBrush x:Key="Brush.SwitchThumb" Color="#FFEDEDED" />
     <SolidColorBrush x:Key="Brush.Badge" Color="#FF1F1F1F" />
-    <SolidColorBrush x:Key="Brush.BadgeText" Color="#FFA1A1A1" />
     <SolidColorBrush x:Key="Brush.Success" Color="#FF4FFFB0" />
     <SolidColorBrush x:Key="Brush.Warning" Color="#FFFF8A3D" />
     <SolidColorBrush x:Key="Brush.Danger" Color="#FFF45D5D" />
@@ -28,4 +27,7 @@
     <SolidColorBrush x:Key="Brush.KeyCapBorder" Color="#FF2E2E2E" />
     <SolidColorBrush x:Key="Brush.Stage" Color="#FF16181D" />
     <SolidColorBrush x:Key="Brush.FocusRing" Color="#FF6CA8FF" />
+    <SolidColorBrush x:Key="Brush.IconTile" Color="#FF1C1C1C" />
+    <SolidColorBrush x:Key="Brush.SegmentSelected" Color="#FF363636" />
+    <SolidColorBrush x:Key="Brush.WarningSoft" Color="#24FF8A3D" />
 </ResourceDictionary>

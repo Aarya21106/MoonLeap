@@ -5,6 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Daxon.Settings.Controls;
 using Daxon.Settings.ViewModels;
 
 namespace Daxon.Settings;
@@ -23,7 +24,37 @@ public partial class MainWindow : Window
             if (index >= 0) ViewModel.PageIndex = index;
         }
         Closed += (_, _) => ViewModel.Dispose();
+        SizeChanged += (_, _) => ApplyResponsiveLayout();
+        FitToScreen();
     }
+
+    // Below this window width the sidebar shrinks to an icon rail and pages use tighter margins.
+    private const double CompactBelowWidth = 880;
+    private const double NavWidth = 236, NavRailWidth = 64;
+
+    /// <summary>Opens at a size that suits the screen: roomy on a large display, never larger than a small one.</summary>
+    private void FitToScreen()
+    {
+        var area = SystemParameters.WorkArea;
+        Width = Math.Min(Math.Clamp(area.Width * 0.62, 960, 1280), area.Width - 32);
+        Height = Math.Min(Math.Clamp(area.Height * 0.8, 620, 860), area.Height - 32);
+        MinWidth = Math.Min(MinWidth, Width);
+        MinHeight = Math.Min(MinHeight, Height);
+    }
+
+    private void ApplyResponsiveLayout()
+    {
+        var compact = ActualWidth < CompactBelowWidth;
+        if (Responsive.GetIsCompact(this) == compact && NavColumn.Width.Value == (compact ? NavRailWidth : NavWidth)) return;
+        Responsive.SetIsCompact(this, compact);
+        NavColumn.Width = new GridLength(compact ? NavRailWidth : NavWidth);
+        NavContent.Margin = compact ? new Thickness(8, 16, 8, 12) : new Thickness(12, 18, 12, 14);
+        NavBrand.Margin = compact ? new Thickness(0, 0, 0, 18) : new Thickness(8, 0, 0, 22);
+        NavBrand.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+    }
+
+    private void OnOpenGuideClicked(object sender, RoutedEventArgs e) =>
+        ViewModel.PageIndex = SettingsViewModel.Pages.ToList().FindIndex(p => p.Title == "Command guide");
 
     public SettingsViewModel ViewModel { get; }
 
@@ -81,11 +112,15 @@ public partial class MainWindow : Window
         SetForegroundWindow(new WindowInteropHelper(this).Handle);
     }
 
-    /// <summary>Developer aid: <c>Daxon.Settings.exe --screenshots &lt;dir&gt;</c> saves one PNG per page (in light and dark) and exits.</summary>
-    public void CaptureAllPages(string folder)
+    /// <summary>
+    /// Developer aid: <c>Daxon.Settings.exe --screenshots &lt;dir&gt; [--size 1100x760]</c> saves one PNG per page (in light and dark) and exits.
+    /// Pass a small or large size to check the responsive layout.
+    /// </summary>
+    public void CaptureAllPages(string folder, double width = 1100, double height = 760)
     {
         Directory.CreateDirectory(folder);
-        Width = 1020; Height = 740;
+        MinWidth = Math.Min(MinWidth, width); MinHeight = Math.Min(MinHeight, height);
+        Width = width; Height = height;
         Left = 40; Top = 40;
         ShowActivated = false;
         Show();

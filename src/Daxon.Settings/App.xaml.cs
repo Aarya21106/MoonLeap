@@ -33,7 +33,14 @@ public partial class App : Application
         ThemeManager.Apply(window.ViewModel.CurrentTheme);
         SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() => ThemeManager.Apply(window.ViewModel.CurrentTheme));
 
-        if (screenshots is not null) { window.CaptureAllPages(screenshots); return; }
+        if (screenshots is not null)
+        {
+            var size = ArgAfter(args, "--size")?.Split('x') is [var w, var h] && double.TryParse(w, CultureInfo.InvariantCulture, out var width) && double.TryParse(h, CultureInfo.InvariantCulture, out var height)
+                ? (width, height) : (1100d, 760d);
+            if (ArgAfter(args, "--query") is { } query) window.ViewModel.Guide.Query = query; // capture the command guide with a search typed in
+            window.CaptureAllPages(screenshots, size.Item1, size.Item2);
+            return;
+        }
 
         window.Show();
         var signal = _showSignal!;

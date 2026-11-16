@@ -19,11 +19,18 @@ public sealed class ModelItem(ModelInfo info) : INotifyPropertyChanged
 
     public ModelInfo Info { get; } = info;
     public string Title => Info.Title;
+    /// <summary>The title without its bracketed note: "Parakeet Unified 0.6B".</summary>
+    public string Name => Info.Title.Split(" (")[0];
+    /// <summary>The bracketed note of the title: "English", "25 languages".</summary>
+    public string Tag => Info.Title.Contains(" (") ? Info.Title.Split(" (")[1].TrimEnd(')') is { Length: > 0 } t ? char.ToUpperInvariant(t[0]) + t[1..] : "" : "";
     public string Summary => Info.Summary;
+    public string DownloadText => $"{Info.DownloadBytes >> 20} MB";
+    public string DiskText => $"{Info.DiskMb} MB";
+    public string RamText => $"{Info.RamMb} MB";
     public string Facts => $"{Info.DownloadBytes >> 20} MB download · {Info.DiskMb} MB on disk · about {Info.RamMb} MB of memory while loaded";
 
-    public bool Installed { get => _installed; private set { if (Set(ref _installed, value)) { Raise(nameof(ActionLabel)); Raise(nameof(Status)); } } }
-    public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) { Raise(nameof(ActionLabel)); Raise(nameof(Status)); } } }
+    public bool Installed { get => _installed; private set { if (Set(ref _installed, value)) RaiseState(); } }
+    public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) RaiseState(); } }
     public bool Indeterminate { get => _indeterminate; private set => Set(ref _indeterminate, value); }
     public double Percent { get => _percent; private set => Set(ref _percent, value); }
     public bool IsError { get => _isError; private set => Set(ref _isError, value); }
@@ -34,6 +41,15 @@ public sealed class ModelItem(ModelInfo info) : INotifyPropertyChanged
     public string? Location { get => _location; private set => Set(ref _location, value); }
 
     public string Status => _message ?? (Installed ? "Installed" : "Not installed");
+
+    /// <summary>"Installed" or "Not installed", for the pill on the model's card.</summary>
+    public string StateLabel => Installed ? "Installed" : "Not installed";
+    /// <summary>Progress, a result or an error from the last install; null when there is nothing to say.</summary>
+    public string? Message => _message;
+    public bool HasMessage => _message is not null;
+    /// <summary>True when the card's button is the main thing to do (Install), false for Uninstall and Cancel.</summary>
+    public bool IsPrimaryAction => !Installed && !Busy;
+    public bool IsSecondaryAction => !IsPrimaryAction;
 
     public void SetInstalled(bool installed, string? location)
     {
@@ -48,7 +64,7 @@ public sealed class ModelItem(ModelInfo info) : INotifyPropertyChanged
         Percent = percent;
         Indeterminate = indeterminate;
         Busy = true;
-        Raise(nameof(Status));
+        RaiseState();
     }
 
     public void ShowIdle(string? message = null, bool isError = false)
@@ -58,8 +74,12 @@ public sealed class ModelItem(ModelInfo info) : INotifyPropertyChanged
         Busy = false;
         Indeterminate = false;
         Percent = 0;
-        Raise(nameof(Status));
-        Raise(nameof(ActionLabel));
+        RaiseState();
+    }
+
+    private void RaiseState()
+    {
+        foreach (var name in (string[])[nameof(Status), nameof(StateLabel), nameof(Message), nameof(HasMessage), nameof(ActionLabel), nameof(IsPrimaryAction), nameof(IsSecondaryAction)]) Raise(name);
     }
 
     private bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)

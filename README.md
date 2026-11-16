@@ -126,7 +126,7 @@ On a machine with Visual Studio 2022, plain `dotnet publish src/Daxon.TrayHost -
 ### Preview without running the app
 
 - `tools/Daxon.UiPreview <outDir> [scale]` renders every notch state to PNG.
-- `Daxon.Settings.exe --screenshots <dir>` saves every settings page.
+- `Daxon.Settings.exe --screenshots <dir> [--size 600x640] [--query "task manager"]` saves every settings page; pass a small or large size to check the responsive layout, and a query to capture the command guide with a search typed in.
 - `tools/Daxon.Eval` compares speech models on recordings.
 
 ## Project layout

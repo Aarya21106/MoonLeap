@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Daxon.Core.Ui;
 
 namespace Daxon.Platform.Windows.Ui;
@@ -12,8 +11,9 @@ namespace Daxon.Platform.Windows.Ui;
 public readonly record struct NotchFrame(NotchStatus Status, float Width, float Height, float Scale, double Time, float Level, float ContentAlpha, bool ShowMic);
 
 /// <summary>
-/// Draws the notch with GDI+ into a premultiplied-alpha pixel buffer: a black shape flush with the top of the screen
-/// (flat top, rounded bottom corners), plus an icon and one or two lines of text. Layout is in design units
+/// Draws the notch into a premultiplied-alpha pixel buffer: a black shape flush with the top of the screen
+/// (flat top, rounded bottom corners), plus an icon and one or two lines of text. Shapes are GDI+; text is GDI
+/// ClearType (see <see cref="GdiText"/>), because GDI+ text is soft at these sizes. Layout is in design units
 /// (1 unit = 1 px at 100% DPI) multiplied by <see cref="NotchFrame.Scale"/>.
 /// </summary>
 public sealed unsafe class NotchRenderer : IDisposable
@@ -25,65 +25,20 @@ public sealed unsafe class NotchRenderer : IDisposable
     private const uint Accent = 0xFF6CA8FF, Success = 0xFF4FFFB0, Warning = 0xFFFF8A3D, Danger = 0xFFF45D5D;
     private const float PadLeft = 14, IconBox = 18, IconGap = 10, PadRight = 16;
 
-    private nint _familyRegular, _familySemibold, _primary, _secondary, _lineFormat, _centerFormat;
-    private float _fontScale;
-    private nint _measureBitmap, _measureGraphics;
-    private byte* _measureBuffer = (byte*)NativeMemory.AllocZeroed(16);
+    private readonly GdiText _text = new();
     private bool _disposed;
 
-    public NotchRenderer()
-    {
-        GdiPlus.Acquire();
-        _familyRegular = Family("Segoe UI Variable Text", "Segoe UI");
-        _familySemibold = Family("Segoe UI Semibold", "Segoe UI");
-        _lineFormat = NewFormat(centerHorizontally: false);
-        _centerFormat = NewFormat(centerHorizontally: true);
-        GdiPlus.GdipCreateBitmapFromScan0(1, 1, 4, GdiPlus.PixelFormat32bppPARGB, _measureBuffer, out _measureBitmap);
-        GdiPlus.GdipGetImageGraphicsContext(_measureBitmap, out _measureGraphics);
-        GdiPlus.GdipSetTextRenderingHint(_measureGraphics, GdiPlus.TextAntiAliasGridFit);
-    }
+    public NotchRenderer() => GdiPlus.Acquire();
 
-    private static nint Family(string preferred, string fallback)
-    {
-        if (GdiPlus.GdipCreateFontFamilyFromName(preferred, 0, out var f) == 0) return f;
-        GdiPlus.GdipCreateFontFamilyFromName(fallback, 0, out f);
-        return f;
-    }
-
-    private static nint NewFormat(bool centerHorizontally)
-    {
-        GdiPlus.GdipCreateStringFormat(0, 0, out var fmt);
-        GdiPlus.GdipSetStringFormatFlags(fmt, GdiPlus.StringFormatNoWrap | GdiPlus.StringFormatMeasureTrailingSpaces | GdiPlus.StringFormatNoClip);
-        GdiPlus.GdipSetStringFormatLineAlign(fmt, 1);                       // vertical centre
-        if (centerHorizontally) GdiPlus.GdipSetStringFormatAlign(fmt, 1);   // horizontal centre
-        else GdiPlus.GdipSetStringFormatTrimming(fmt, 3);                   // end with "…" when too long
-        return fmt;
-    }
-
-    private void EnsureFonts(float scale)
-    {
-        if (_primary != 0 && Math.Abs(_fontScale - scale) < 0.001f) return;
-        if (_primary != 0) { GdiPlus.GdipDeleteFont(_primary); GdiPlus.GdipDeleteFont(_secondary); }
-        GdiPlus.GdipCreateFont(_familySemibold, MathF.Round(13f * scale, MidpointRounding.AwayFromZero), GdiPlus.FontStyleRegular, GdiPlus.UnitPixel, out _primary);
-        GdiPlus.GdipCreateFont(_familyRegular, MathF.Round(12.5f * scale, MidpointRounding.AwayFromZero), GdiPlus.FontStyleRegular, GdiPlus.UnitPixel, out _secondary);
-        _fontScale = scale;
-    }
-
-    private float TextWidth(string text, nint font)
-    {
-        if (text.Length == 0) return 0;
-        var layout = new GdiPlus.RectF(0, 0, 4000, 100);
-        GdiPlus.GdipMeasureString(_measureGraphics, text, text.Length, font, in layout, _lineFormat, out var bounds, out _, out _);
-        return bounds.Width;
-    }
+    private float TextWidth(string text, bool primary) => _text.Measure(text, primary);
 
     /// <summary>Width in pixels the shape needs to show this status without cutting the text, within sensible limits.</summary>
     public float PreferredWidth(NotchStatus status, float scale)
     {
-        EnsureFonts(scale);
+        _text.SetScale(scale);
         float textWidth = status.Kind == NotchKind.Question
-            ? Math.Max(TextWidth(status.Title, _primary), TextWidth(status.Detail, _secondary))
-            : TextWidth(status.Title, _primary) + (status.Detail.Length > 0 ? 7 * scale + TextWidth(status.Detail, _secondary) : 0);
+            ? Math.Max(TextWidth(status.Title, true), TextWidth(status.Detail, false))
+            : TextWidth(status.Title, true) + (status.Detail.Length > 0 ? 9 * scale + TextWidth(status.Detail, false) : 0);
         var width = (PadLeft + IconBox + IconGap + PadRight) * scale + textWidth + 2 * scale;
         var min = (status.Kind == NotchKind.Listening ? 190f : 150f) * scale;
         var max = (status.Kind == NotchKind.Question ? MaxWidth : 440f) * scale;
@@ -100,14 +55,13 @@ public sealed unsafe class NotchRenderer : IDisposable
     /// <summary>Renders into a top-down BGRA premultiplied buffer of <paramref name="bufferWidth"/> x <paramref name="bufferHeight"/> pixels.</summary>
     public void Draw(byte* pixels, int stride, int bufferWidth, int bufferHeight, in NotchFrame f)
     {
-        EnsureFonts(f.Scale);
+        _text.SetScale(f.Scale);
         if (GdiPlus.GdipCreateBitmapFromScan0(bufferWidth, bufferHeight, stride, GdiPlus.PixelFormat32bppPARGB, pixels, out var bitmap) != 0) return;
         GdiPlus.GdipGetImageGraphicsContext(bitmap, out var g);
         try
         {
             GdiPlus.GdipGraphicsClear(g, 0);
             GdiPlus.GdipSetSmoothingMode(g, GdiPlus.SmoothingAntiAlias);
-            GdiPlus.GdipSetTextRenderingHint(g, GdiPlus.TextAntiAliasGridFit);
 
             float w = Math.Min(f.Width, bufferWidth), h = Math.Min(f.Height, bufferHeight);
             if (w < 2 || h < 2) return;
@@ -125,16 +79,24 @@ public sealed unsafe class NotchRenderer : IDisposable
             GdiPlus.GdipFillPath(g, brush, shape);
 
             if (h > 12 * s) DrawRim(g, w, h, r, s);
-            if (f.ContentAlpha > 0.02f && h >= 24 * s) DrawContent(g, brush, w, h, s, in f);
+            var content = f.ContentAlpha > 0.02f && h >= 24 * s;
+            if (content) DrawIcon(g, brush, f.Status.Kind, (PadLeft + IconBox / 2f) * s, h / 2f, s, f.Time, f.Level, f.ShowMic, f.ContentAlpha);
 
             GdiPlus.GdipDeletePath(shape);
             GdiPlus.GdipDeleteBrush(brush);
+            GdiPlus.GdipFlush(g, 1); // shapes must be in the buffer before the text is blended over them
+            if (content) DrawText(new Target(pixels, stride, bufferWidth, bufferHeight), w, h, s, in f);
         }
         finally
         {
             GdiPlus.GdipDeleteGraphics(g);
             GdiPlus.GdipDisposeImage(bitmap);
         }
+    }
+
+    private readonly record struct Target(nint Pixels, int Stride, int Width, int Height)
+    {
+        public Target(byte* pixels, int stride, int width, int height) : this((nint)pixels, stride, width, height) { }
     }
 
     // A faint highlight along the sides and bottom so the notch stays readable on a black wallpaper (never along the screen edge).
@@ -159,41 +121,36 @@ public sealed unsafe class NotchRenderer : IDisposable
         return (argb & 0x00FFFFFFu) | (a << 24);
     }
 
-    private void DrawContent(nint g, nint brush, float w, float h, float s, in NotchFrame f)
+    private void DrawText(Target t, float w, float h, float s, in NotchFrame f)
     {
         var a = f.ContentAlpha;
         var status = f.Status;
         float cx = (PadLeft + IconBox / 2f) * s, cy = h / 2f;
-        DrawIcon(g, brush, status.Kind, cx, cy, s, f.Time, f.Level, f.ShowMic, a);
-
         float textX = (PadLeft + IconBox + IconGap) * s;
         float textW = Math.Max(0, w - textX - PadRight * s);
         if (status.Kind == NotchKind.Question)
         {
-            Text(g, brush, status.Title, _primary, new(textX, cy - 20 * s, textW, 18 * s), Fade(White, a));
-            Text(g, brush, status.Detail, _secondary, new(textX, cy + 1 * s, textW, 18 * s), Fade(Muted, a));
+            Text(t, "?", true, cx - 9 * s, cy - 9.5f * s, 18 * s, 18 * s, Fade(Accent, a), center: true);
+            Text(t, status.Title, true, textX, cy - 20 * s, textW, 18 * s, Fade(White, a));
+            Text(t, status.Detail, false, textX, cy + 1 * s, textW, 18 * s, Fade(Muted, a));
             return;
         }
 
-        var titleW = Math.Min(TextWidth(status.Title, _primary) + 2 * s, textW);
-        Text(g, brush, status.Title, _primary, new(textX, 0, titleW, h), Fade(White, a));
+        var titleW = Math.Min(TextWidth(status.Title, true) + 2 * s, textW);
+        Text(t, status.Title, true, textX, 0, titleW, h, Fade(White, a));
         if (status.Detail.Length > 0)
         {
-            var detailX = textX + titleW + 5 * s;
-            Text(g, brush, status.Detail, _secondary, new(detailX, 0, Math.Max(0, w - detailX - PadRight * s), h), Fade(Muted, a));
+            var detailX = textX + titleW + 7 * s;
+            Text(t, status.Detail, false, detailX, 0, Math.Max(0, w - detailX - PadRight * s), h, Fade(Muted, a));
         }
     }
 
-    private void Text(nint g, nint brush, string text, nint font, GdiPlus.RectF layout, uint color, nint? format = null)
-    {
-        if (text.Length == 0 || layout.Width < 4) return;
-        // Whole-pixel origin: text drawn at a fractional position is resampled and looks soft.
-        layout = new GdiPlus.RectF(MathF.Round(layout.X), MathF.Round(layout.Y), MathF.Round(layout.Width), MathF.Round(layout.Height));
-        GdiPlus.GdipSetSolidFillColor(brush, color);
-        GdiPlus.GdipDrawString(g, text, text.Length, font, in layout, format ?? _lineFormat, brush);
-    }
+    // Whole-pixel boxes: GDI text always lands on the pixel grid.
+    private void Text(Target t, string text, bool primary, float x, float y, float w, float h, uint color, bool center = false) =>
+        _text.Draw((byte*)t.Pixels, t.Stride, t.Width, t.Height, text, primary,
+            (int)MathF.Round(x), (int)MathF.Round(y), (int)MathF.Round(w), (int)MathF.Round(h), color, center);
 
-    private void DrawIcon(nint g, nint brush, NotchKind kind, float cx, float cy, float s, double t, float level, bool showMic, float a)
+    private static void DrawIcon(nint g, nint brush, NotchKind kind, float cx, float cy, float s, double t, float level, bool showMic, float a)
     {
         GdiPlus.GdipCreatePen1(White, 2f * s, GdiPlus.UnitPixel, out var pen);
         GdiPlus.GdipSetPenLineCap197819(pen, GdiPlus.LineCapRound, GdiPlus.LineCapRound, 0);
@@ -240,8 +197,7 @@ public sealed unsafe class NotchRenderer : IDisposable
                     break;
 
                 case NotchKind.Question:
-                    Badge(g, brush, cx, cy, s, Fade(Accent, a * 0.18f));
-                    Text(g, brush, "?", _primary, new(cx - 9 * s, cy - 9.5f * s, 18 * s, 18 * s), Fade(Accent, a), _centerFormat);
+                    Badge(g, brush, cx, cy, s, Fade(Accent, a * 0.18f)); // the "?" is text, drawn in DrawText
                     break;
             }
         }
@@ -277,11 +233,7 @@ public sealed unsafe class NotchRenderer : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        if (_primary != 0) { GdiPlus.GdipDeleteFont(_primary); GdiPlus.GdipDeleteFont(_secondary); _primary = _secondary = 0; }
-        if (_familyRegular != 0) { GdiPlus.GdipDeleteFontFamily(_familyRegular); GdiPlus.GdipDeleteFontFamily(_familySemibold); _familyRegular = _familySemibold = 0; }
-        if (_lineFormat != 0) { GdiPlus.GdipDeleteStringFormat(_lineFormat); GdiPlus.GdipDeleteStringFormat(_centerFormat); _lineFormat = _centerFormat = 0; }
-        if (_measureGraphics != 0) { GdiPlus.GdipDeleteGraphics(_measureGraphics); GdiPlus.GdipDisposeImage(_measureBitmap); _measureGraphics = _measureBitmap = 0; }
-        if (_measureBuffer != null) { NativeMemory.Free(_measureBuffer); _measureBuffer = null; }
+        _text.Dispose();
         GdiPlus.Release();
     }
 }

@@ -4,13 +4,18 @@ using Daxon.Core.Nlu;
 
 namespace Daxon.Settings.ViewModels;
 
-/// <summary>One command in the guide. <see cref="IsOff"/> is true when its switch on the Commands page is off.</summary>
-public sealed record GuideItem(string Title, string Description, string Group, IReadOnlyList<string> Examples, string AlsoSay, bool IsOff, bool ShowGroup, bool ShowDivider)
+/// <summary>One command in the guide: a single line that opens to show the description and every phrase. <see cref="IsOff"/> is true when its switch on the Commands page is off.</summary>
+public sealed record GuideItem(string Title, string Description, string Group, IReadOnlyList<string> Examples, string AlsoSay, bool IsOff, bool ShowGroup, bool Expanded)
 {
     public bool HasAlso => AlsoSay.Length > 0;
+    /// <summary>The one phrase shown on the collapsed line.</summary>
+    public string Preview => Examples.Count > 0 ? Examples[0] : "";
 }
 
-public sealed record GuideSection(string Title, IReadOnlyList<GuideItem> Items);
+public sealed record GuideSection(string Title, string Glyph, IReadOnlyList<GuideItem> Items)
+{
+    public int Count => Items.Count;
+}
 
 /// <summary>The searchable list of everything Daxon understands. Browsing groups it; typing ranks it.</summary>
 public sealed class GuideViewModel : INotifyPropertyChanged
@@ -18,6 +23,18 @@ public sealed class GuideViewModel : INotifyPropertyChanged
     public const string AllGroups = "All commands";
 
     public static readonly IReadOnlyList<string> GroupChoices = [AllGroups, .. CommandCatalog.Groups];
+
+    // Segoe Fluent Icons glyph per group, shown in the section header.
+    private static string GlyphFor(string group) => group switch
+    {
+        CommandCatalog.GroupApps => "\uE71D",
+        CommandCatalog.GroupWeb => "\uE774",
+        CommandCatalog.GroupTools => "\uE90F",
+        CommandCatalog.GroupPages => "\uE713",
+        CommandCatalog.GroupSecurity => "\uEA18",
+        CommandCatalog.GroupAnswers => "\uE8BD",
+        _ => "\uE721",
+    };
 
     private static readonly CommandSearchIndex Index = new(CommandCatalog.All);
 
@@ -53,21 +70,21 @@ public sealed class GuideViewModel : INotifyPropertyChanged
 
         if (query.Length > 0)
         {
-            Sections = hits.Count == 0 ? [] : [new GuideSection("Best matches", Items(hits, showGroup: true))];
+            Sections = hits.Count == 0 ? [] : [new GuideSection("Best matches", GlyphFor(""), Items(hits, showGroup: true))];
             Summary = hits.Count == 0 ? "" : $"{hits.Count} {(hits.Count == 1 ? "match" : "matches")} for “{query}”";
         }
         else
         {
             Sections = hits.GroupBy(e => e.Group).OrderBy(g => CommandCatalog.Groups.ToList().IndexOf(g.Key))
-                .Select(g => new GuideSection(g.Key, Items(g.ToList(), showGroup: false))).ToList();
+                .Select(g => new GuideSection(g.Key, GlyphFor(g.Key), Items(g.ToList(), showGroup: false))).ToList();
             Summary = $"{hits.Count} things you can say";
         }
     }
 
     private IReadOnlyList<GuideItem> Items(IReadOnlyList<CatalogEntry> entries, bool showGroup) =>
-        entries.Select((e, i) => new GuideItem(e.Title, e.Description, e.Group, e.Examples.Take(4).ToList(),
-            e.Aliases.Count == 0 ? "" : "Also: " + string.Join(" · ", e.Aliases.Take(5)),
-            !_isEnabled(e.Feature), showGroup, i > 0)).ToList();
+        // While searching, the best match opens by itself; when browsing, every line starts closed so the list stays short.
+        entries.Select((e, i) => new GuideItem(e.Title, e.Description, e.Group, e.Examples.Select(x => $"“{x}”").ToList(),
+            string.Join(" · ", e.Aliases), !_isEnabled(e.Feature), showGroup, Expanded: showGroup && i == 0)).ToList();
 
     private void Raise([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }

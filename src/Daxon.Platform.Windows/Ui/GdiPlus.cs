@@ -48,6 +48,7 @@ internal static unsafe partial class GdiPlus
     [LibraryImport(Lib)] public static partial int GdipDisposeImage(nint image);
     [LibraryImport(Lib)] public static partial int GdipDeleteGraphics(nint graphics);
     [LibraryImport(Lib)] public static partial int GdipGraphicsClear(nint graphics, uint argb);
+    [LibraryImport(Lib)] public static partial int GdipFlush(nint graphics, int intention);
     [LibraryImport(Lib)] public static partial int GdipSetSmoothingMode(nint graphics, int mode);
     [LibraryImport(Lib)] public static partial int GdipSetTextRenderingHint(nint graphics, int hint);
     [LibraryImport(Lib)] public static partial int GdipSetClipPath(nint graphics, nint path, int combineMode);

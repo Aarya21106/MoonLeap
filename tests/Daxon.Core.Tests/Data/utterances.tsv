@@ -193,3 +193,10 @@ Messier Julian Class.	whatsapp_loose
 Tell Brian Class that he is late	whatsapp_message
 Search for Danus tidy window What the fuck, bro? What do you mean by danas?	none
 D1.	desktop|go:number1
+open downloads	files
+open the downloads folder	files
+open my documents	files
+open this folder in terminal	files
+powershell here	files
+create a folder called invoices	files
+copy this path	files

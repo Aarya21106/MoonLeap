@@ -18,6 +18,13 @@ public static class ParseLabel
                     ["number"] = d.Target.Number, ["app"] = d.App,
                 });
             case ShowDesktopIntent: return ("show_desktop", []);
+            case FilesIntent f:
+                return ("files", new()
+                {
+                    ["action"] = f.Action.ToString().ToLowerInvariant(), ["place"] = f.Place.Kind.ToString().ToLowerInvariant(), ["child"] = f.Place.Child,
+                    ["tool"] = f.Action == FileAction.OpenIn ? (f.Tool == FileTool.App ? f.App : f.Tool.ToString().ToLowerInvariant()) : null,
+                    ["name"] = f.Name, ["folder"] = f.Action == FileAction.Create ? f.Folder : null,
+                });
             case SystemSettingsIntent s: return ("settings", new() { ["name"] = s.Target.Name, ["close"] = s.Close });
             case WebSearchIntent w: return ("web_search", new() { ["query"] = w.Query });
             case WhatsAppMessageIntent m: return ("whatsapp_message", new() { ["contact"] = m.Contact, ["body"] = m.Text });

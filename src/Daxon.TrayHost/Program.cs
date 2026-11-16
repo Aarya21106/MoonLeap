@@ -10,6 +10,7 @@ using Daxon.Core.Ui;
 using Daxon.Platform.Windows.Apps;
 using Daxon.Platform.Windows.Audio;
 using Daxon.Platform.Windows.Desktops;
+using Daxon.Platform.Windows.Files;
 using Daxon.Platform.Windows.Input;
 using Daxon.Platform.Windows.Settings;
 using Daxon.Platform.Windows.Ui;
@@ -20,6 +21,11 @@ using Daxon.Speech;
 //        Daxon.TrayHost --import-contacts contacts.vcf [--country 91]  add phone contacts for WhatsApp
 var dry = args.Contains("--dry");
 if (await ElevatedHelper.RunIfHelperAsync(args) is { } helperExit) { Environment.Exit(helperExit); return; } // the one-shot administrator copy
+if (args.Contains("--explorer")) // what File Explorer reports for the folder in front and the selection (read only)
+{
+    foreach (var line in FileCommands.Describe()) Console.WriteLine(line);
+    return;
+}
 if (args.Contains("--list-running"))
 {
     foreach (var a in RunningApps.Snapshot(ProcessMap.Load(), AppCatalog.LoadCached().Apps, includeBackground: true)) Console.WriteLine($"{a.Id,-24} {a.DisplayName}");
@@ -213,6 +219,10 @@ async Task HandleAsync(string transcript)
 
         case DesktopIntent desktop:
             await HandleDesktopAsync(desktop);
+            break;
+
+        case FilesIntent files:
+            await HandleFilesAsync(files);
             break;
 
         case ShowDesktopIntent:
@@ -690,6 +700,59 @@ async Task HandleDesktopAsync(DesktopIntent intent)
 
     notch.Show(NotchKind.Working, "Moving", $"{name} to {where}");
     ReportDesktop(await Task.Run(() => VirtualDesktops.Move(windows, intent.Target)), intent.Target, name);
+}
+
+string DescribePlace(FilePlace p)
+{
+    var place = p.Kind switch { PlaceKind.Here => "this folder", PlaceKind.Selection => "the selected item", PlaceKind.RecycleBin => "the Recycle Bin", PlaceKind.ThisPc => "This PC", PlaceKind.QuickAccess => "Quick access", PlaceKind.Profile => "your user folder", _ => p.Kind.ToString() };
+    return p.Child is null ? place : $"“{p.Child}” in {place}";
+}
+
+/// <summary>Folders and files through the shell: open a place, a terminal or app in it, create a folder or file, copy a path. Nothing is deleted, renamed or moved.</summary>
+async Task HandleFilesAsync(FilesIntent f)
+{
+    if (!Cfg().Commands.Files) { Blocked("File commands"); return; }
+    var place = DescribePlace(f.Place);
+    var toolName = f.Tool switch { FileTool.Terminal => "Terminal", FileTool.PowerShell => "PowerShell", FileTool.CommandPrompt => "Command Prompt", _ => f.App ?? "app" };
+    Console.WriteLine(f.Action switch
+    {
+        FileAction.Open => $"  -> Open {place}",
+        FileAction.OpenIn => $"  -> Open {place} in {toolName}",
+        FileAction.Create => $"  -> Create {(f.Folder ? "folder" : "file")} {(f.Name is null ? "(default name)" : $"\"{f.Name}\"")} in {place}",
+        _ => $"  -> Copy the path of {place}",
+    });
+    if (dry) return;
+
+    FileResult result;
+    switch (f.Action)
+    {
+        case FileAction.Open:
+            notch.Show(NotchKind.Working, "Opening", place);
+            result = await Task.Run(() => FileCommands.Open(f.Place));
+            break;
+        case FileAction.OpenIn when f.Tool != FileTool.App:
+            notch.Show(NotchKind.Working, toolName, place);
+            result = await Task.Run(() => FileCommands.OpenInTool(f.Place, f.Tool));
+            break;
+        case FileAction.OpenIn:
+            if (!Allowed(CommandVerb.Open)) { Blocked("Opening apps"); return; }
+            if (await ResolveAppsAsync(new ParsedCommand(CommandVerb.Open, f.App!, false)) is not { } apps) return;
+            var app = apps[0];
+            if (Cfg().Privacy.RememberUsage) usage.Record(app.DisplayName);
+            notch.Show(NotchKind.Working, app.DisplayName, place);
+            result = await Task.Run(() => FileCommands.OpenInApp(f.Place, app));
+            break;
+        case FileAction.Create:
+            notch.Show(NotchKind.Working, f.Folder ? "Creating folder" : "Creating file", f.Name ?? place);
+            result = await Task.Run(() => FileCommands.Create(f.Place, f.Name, f.Folder));
+            break;
+        default:
+            notch.Show(NotchKind.Working, "Copying path", place);
+            result = await Task.Run(() => FileCommands.CopyPath(f.Place));
+            break;
+    }
+    Console.WriteLine($"  {result.Title}{(result.Detail.Length > 0 ? $": {result.Detail}" : "")}{(result.Path is { } p && result.Detail != p ? $" ({p})" : "")}");
+    notch.Show(result.Kind, result.Title, NotchPolicy.TailForDisplay(result.Detail, 44));
 }
 
 void ReportDesktop(DesktopResult r, DesktopTarget target, string? app, bool closing = false)

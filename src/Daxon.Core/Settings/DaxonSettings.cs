@@ -57,6 +57,8 @@ public sealed class CommandSettings
     /// <summary>In a WhatsApp chat that is open in front, words that are not a command are typed into the message box (never sent); "send" sends them.</summary>
     public bool TypeInWhatsAppChat { get; set; } = true;
     public bool SystemSettings { get; set; } = true;
+    /// <summary>File Explorer places, terminals in a folder, creating a folder or file, and copying a path.</summary>
+    public bool Files { get; set; } = true;
     /// <summary>Answer "did you mean...?" by saying yes or no. Off means keyboard only (Y / N).</summary>
     public bool VoiceAnswers { get; set; } = true;
     public int AnswerTimeoutSeconds { get; set; } = 20;

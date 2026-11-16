@@ -62,7 +62,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
         Guide = new GuideViewModel(IsEnabled);
         PropertyChanged += (_, e) =>
         {
-            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is nameof(OpenApps) or nameof(CloseApps) or nameof(ForceClose) or nameof(WindowControl) or nameof(VirtualDesktops) or nameof(ChromeSearch) or nameof(WhatsApp) or nameof(SystemSettings))
+            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is nameof(OpenApps) or nameof(CloseApps) or nameof(ForceClose) or nameof(WindowControl) or nameof(VirtualDesktops) or nameof(ChromeSearch) or nameof(WhatsApp) or nameof(SystemSettings) or nameof(Files))
                 Guide.Refresh(); // the "Off" tags follow the switches
         };
     }
@@ -79,6 +79,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
         CommandFeature.ChromeSearch => _s.Commands.ChromeSearch,
         CommandFeature.WhatsApp => _s.Commands.WhatsApp,
         CommandFeature.SystemSettings => _s.Commands.SystemSettings,
+        CommandFeature.Files => _s.Commands.Files,
         _ => true,
     };
 
@@ -134,6 +135,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     public bool WhatsApp { get => _s.Commands.WhatsApp; set => Set(_s.Commands.WhatsApp, value, v => _s.Commands.WhatsApp = v); }
     public bool TypeInWhatsAppChat { get => _s.Commands.TypeInWhatsAppChat; set => Set(_s.Commands.TypeInWhatsAppChat, value, v => _s.Commands.TypeInWhatsAppChat = v); }
     public bool SystemSettings { get => _s.Commands.SystemSettings; set => Set(_s.Commands.SystemSettings, value, v => _s.Commands.SystemSettings = v); }
+    public bool Files { get => _s.Commands.Files; set => Set(_s.Commands.Files, value, v => _s.Commands.Files = v); }
     public bool VoiceAnswers { get => _s.Commands.VoiceAnswers; set => Set(_s.Commands.VoiceAnswers, value, v => _s.Commands.VoiceAnswers = v); }
     public int AnswerTimeoutSeconds { get => _s.Commands.AnswerTimeoutSeconds; set => Set(_s.Commands.AnswerTimeoutSeconds, value, v => _s.Commands.AnswerTimeoutSeconds = v); }
     public bool LearnNicknames { get => _s.Commands.LearnNicknames; set => Set(_s.Commands.LearnNicknames, value, v => _s.Commands.LearnNicknames = v); }

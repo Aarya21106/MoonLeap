@@ -219,4 +219,190 @@ public class ContactSearchTextTests
     [InlineData("Jayati. C. Banerjee Ma'am", "Jayati. C. Banerjee Ma'am")]
     public void KeepsOnlyTypeableNameCharacters(string saved, string typed) =>
         Assert.Equal(typed, Daxon.Core.Nlu.ContactResolver.SearchText(saved));
+
+    // ---- files ----
+
+    private static FilesIntent Files(string said) => Assert.IsType<FilesIntent>(IntentParser.Parse(said));
+
+    [Theory]
+    [InlineData("open downloads", PlaceKind.Downloads)]
+    [InlineData("Open Downloads.", PlaceKind.Downloads)]
+    [InlineData("open my documents", PlaceKind.Documents)]
+    [InlineData("open documents", PlaceKind.Documents)]
+    [InlineData("open the pictures folder", PlaceKind.Pictures)]
+    [InlineData("open my pictures", PlaceKind.Pictures)]
+    [InlineData("open the music folder", PlaceKind.Music)]
+    [InlineData("open my videos", PlaceKind.Videos)]
+    [InlineData("open the desktop folder", PlaceKind.Desktop)]
+    [InlineData("open my desktop", PlaceKind.Desktop)]
+    [InlineData("open my user folder", PlaceKind.Profile)]
+    [InlineData("open recycle bin", PlaceKind.RecycleBin)]
+    [InlineData("open the recycle bin", PlaceKind.RecycleBin)]
+    [InlineData("open this pc", PlaceKind.ThisPc)]
+    [InlineData("open quick access", PlaceKind.QuickAccess)]
+    [InlineData("open recent files", PlaceKind.Recent)]
+    [InlineData("open this folder", PlaceKind.Here)]
+    [InlineData("open here", PlaceKind.Here)]
+    [InlineData("go to downloads", PlaceKind.Downloads)]
+    [InlineData("could you please open the downloads folder", PlaceKind.Downloads)]
+    public void OpensAKnownPlace(string said, PlaceKind place)
+    {
+        var f = Files(said);
+        Assert.Equal(FileAction.Open, f.Action);
+        Assert.Equal(place, f.Place.Kind);
+        Assert.Null(f.Place.Child);
+    }
+
+    [Theory]
+    [InlineData("open the invoices folder", PlaceKind.Here, "invoices")]
+    [InlineData("open the invoices folder in downloads", PlaceKind.Downloads, "invoices")]
+    [InlineData("open the tax returns folder on the desktop", PlaceKind.Desktop, "tax returns")]
+    public void OpensAChildFolder(string said, PlaceKind parent, string child)
+    {
+        var f = Files(said);
+        Assert.Equal(FileAction.Open, f.Action);
+        Assert.Equal(new FilePlace(parent, child), f.Place);
+    }
+
+    [Theory]
+    [InlineData("open in terminal", PlaceKind.Here, FileTool.Terminal)]
+    [InlineData("open downloads in terminal", PlaceKind.Downloads, FileTool.Terminal)]
+    [InlineData("powershell here", PlaceKind.Here, FileTool.PowerShell)]
+    [InlineData("open powershell here", PlaceKind.Here, FileTool.PowerShell)]
+    [InlineData("open a terminal in this folder", PlaceKind.Here, FileTool.Terminal)]
+    [InlineData("open this folder in command prompt", PlaceKind.Here, FileTool.CommandPrompt)]
+    [InlineData("open cmd here", PlaceKind.Here, FileTool.CommandPrompt)]
+    [InlineData("open the desktop in powershell", PlaceKind.Desktop, FileTool.PowerShell)] // not bare "desktop": the words around it make it the folder
+    public void OpensATerminalInAFolder(string said, PlaceKind place, FileTool tool)
+    {
+        var f = Files(said);
+        Assert.Equal(FileAction.OpenIn, f.Action);
+        Assert.Equal(place, f.Place.Kind);
+        Assert.Equal(tool, f.Tool);
+    }
+
+    [Theory]
+    [InlineData("open this folder in vs code", PlaceKind.Here, "vs code")]
+    [InlineData("open downloads in code", PlaceKind.Downloads, "code")]
+    [InlineData("open the selected file in notepad", PlaceKind.Selection, "notepad")]
+    public void OpensAPlaceInAnApp(string said, PlaceKind place, string app)
+    {
+        var f = Files(said);
+        Assert.Equal(FileAction.OpenIn, f.Action);
+        Assert.Equal(FileTool.App, f.Tool);
+        Assert.Equal(place, f.Place.Kind);
+        Assert.Equal(app, f.App);
+    }
+
+    [Theory]
+    [InlineData("create a folder called invoices", "invoices", true, PlaceKind.Here)]
+    [InlineData("new folder photos in downloads", "photos", true, PlaceKind.Downloads)]
+    [InlineData("create a file called notes dot txt", "notes.txt", false, PlaceKind.Here)]
+    [InlineData("make a text file named todo dot md on the desktop", "todo.md", false, PlaceKind.Desktop)]
+    [InlineData("create a new folder called work in progress in downloads", "work in progress", true, PlaceKind.Downloads)]
+    [InlineData("new folder", null, true, PlaceKind.Here)]
+    [InlineData("create a folder in downloads", null, true, PlaceKind.Downloads)]
+    [InlineData("create a new file", null, false, PlaceKind.Here)]
+    public void CreatesAFolderOrFile(string said, string? name, bool folder, PlaceKind place)
+    {
+        var f = Files(said);
+        Assert.Equal(FileAction.Create, f.Action);
+        Assert.Equal(name, f.Name);
+        Assert.Equal(folder, f.Folder);
+        Assert.Equal(place, f.Place.Kind);
+    }
+
+    [Theory]
+    [InlineData("copy this path", PlaceKind.Here)]
+    [InlineData("copy path", PlaceKind.Here)]
+    [InlineData("copy the downloads path", PlaceKind.Downloads)]
+    [InlineData("copy the path of the selected file", PlaceKind.Selection)]
+    [InlineData("copy the file path", PlaceKind.Selection)]
+    [InlineData("copy the desktop path", PlaceKind.Desktop)]
+    public void CopiesAPath(string said, PlaceKind place)
+    {
+        var f = Files(said);
+        Assert.Equal(FileAction.CopyPath, f.Action);
+        Assert.Equal(place, f.Place.Kind);
+    }
+
+    [Theory]
+    [InlineData("open desktop")]
+    [InlineData("go to desktop")]
+    [InlineData("show desktop")]
+    [InlineData("open pictures")]
+    [InlineData("open music")]
+    [InlineData("open videos")]
+    [InlineData("open file explorer")]
+    [InlineData("open chrome")]
+    [InlineData("open chrome in a new window")]
+    [InlineData("open terminal")]
+    [InlineData("open notepad on desktop 2")]
+    [InlineData("create a new desktop")]
+    [InlineData("open the startup folder")]
+    [InlineData("open folder options")]
+    [InlineData("open the family group")]
+    public void LeavesOtherCommandsAlone(string said) => Assert.IsNotType<FilesIntent>(IntentParser.Parse(said));
+
+    [Fact]
+    public void StartupFolderStaysASettingsCommand() =>
+        Assert.Equal("Startup Folder", Assert.IsType<SystemSettingsIntent>(IntentParser.Parse("open the startup folder")).Target.Name);
+
+    [Theory]
+    [InlineData("invoices", null)]
+    [InlineData("notes.txt", null)]
+    [InlineData("New folder (2)", null)]
+    [InlineData("", "empty")]
+    [InlineData("..", "folder")]
+    [InlineData(".", "folder")]
+    [InlineData("a/b", "contain")]
+    [InlineData("a\\b", "contain")]
+    [InlineData("C:evil", "contain")]
+    [InlineData("what?", "contain")]
+    [InlineData("a|b", "contain")]
+    [InlineData("quote\"", "contain")]
+    [InlineData("CON", "reserved")]
+    [InlineData("nul.txt", "reserved")]
+    [InlineData("COM1", "reserved")]
+    [InlineData("lpt9.log", "reserved")]
+    [InlineData("trailing.", "end")]
+    [InlineData("trailing ", "space")]
+    public void ChecksSpokenNames(string name, string? problem)
+    {
+        var found = FileNames.Problem(name);
+        if (problem is null) Assert.Null(found);
+        else Assert.Contains(problem, found, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ANameCannotLeaveItsParent()
+    {
+        var parent = Path.Combine(Path.GetTempPath(), "daxon-parent");
+        Assert.True(FileNames.StaysInside(parent, "child"));
+        Assert.False(FileNames.StaysInside(parent, "..\\child"));
+        Assert.False(FileNames.StaysInside(parent, "sub\\child"));
+        Assert.Null(FileNames.Check(parent, "child.txt"));
+        Assert.NotNull(FileNames.Check(parent, "..\\x"));
+    }
+
+    [Fact]
+    public void NumbersLikeExplorer()
+    {
+        var taken = new HashSet<string> { "New folder", "New folder (2)" };
+        Assert.Equal("New folder (3)", FileNames.Numbered(FileNames.DefaultFolder, taken.Contains));
+        Assert.Equal(FileNames.DefaultFile, FileNames.Numbered(FileNames.DefaultFile, taken.Contains));
+        Assert.Equal("New Text Document (2).txt", FileNames.Numbered(FileNames.DefaultFile, n => n == FileNames.DefaultFile));
+    }
+
+    [Theory]
+    [InlineData("invoices", "Invoices")]
+    [InlineData("tax returns", "Tax_Returns")]
+    [InlineData("inv", "Invoices")]            // one name starts with it
+    [InlineData("photos", null)]               // nothing like it
+    public void FindsTheChildThatWasMeant(string spoken, string? expected) =>
+        Assert.Equal(expected, FileNames.FindChild(["Invoices", "Tax_Returns", "Work", "Archive 2023"], spoken));
+
+    [Fact]
+    public void AnAmbiguousChildIsNotGuessed() =>
+        Assert.Null(FileNames.FindChild(["Invoices 2023", "Invoices 2024"], "inv"));
 }

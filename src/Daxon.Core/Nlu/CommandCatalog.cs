@@ -9,20 +9,21 @@ public sealed record CatalogEntry(
     IReadOnlyList<string> Examples, IReadOnlyList<string> Aliases, IReadOnlyList<string> Keywords,
     CommandFeature Feature);
 
-public enum CommandFeature { OpenApps, CloseApps, ForceClose, WindowControl, VirtualDesktops, ChromeSearch, WhatsApp, SystemSettings, Always }
+public enum CommandFeature { OpenApps, CloseApps, ForceClose, WindowControl, VirtualDesktops, ChromeSearch, WhatsApp, SystemSettings, Files, Always }
 
 /// <summary>Everything Daxon supports. Windows tools and settings pages come straight from <see cref="SystemSettings.All"/>, so the list can never drift from what really works.</summary>
 public static class CommandCatalog
 {
     public const string GroupApps = "Apps";
     public const string GroupWindows = "Windows & desktops";
+    public const string GroupFiles = "Files & folders";
     public const string GroupWeb = "Web & messaging";
     public const string GroupTools = "Windows tools";
     public const string GroupPages = "Settings pages";
     public const string GroupSecurity = "Windows Security";
     public const string GroupAnswers = "Answers";
 
-    public static readonly IReadOnlyList<string> Groups = [GroupApps, GroupWindows, GroupWeb, GroupTools, GroupPages, GroupSecurity, GroupAnswers];
+    public static readonly IReadOnlyList<string> Groups = [GroupApps, GroupWindows, GroupFiles, GroupWeb, GroupTools, GroupPages, GroupSecurity, GroupAnswers];
 
     private static readonly string[] None = [];
 
@@ -65,6 +66,20 @@ public static class CommandCatalog
                 ["open Notepad on desktop 2", "put Notepad on desktop 2", "run Notepad on a new desktop"], CommandFeature.VirtualDesktops, ["run", "put"], ["virtual", "workspace"]),
             E(GroupWindows, "Close a desktop", "Removes a desktop. Its windows move to a neighbouring desktop and nothing is closed. “Close desktop” alone is not used, because it could mean an app.",
                 ["close this desktop", "close desktop 2", "close the last desktop"], CommandFeature.VirtualDesktops, ["remove", "delete"], ["get rid of", "drop"]),
+
+            E(GroupFiles, "Open a folder", "Opens a known place or the folder in front. An Explorer window that is already showing it is brought forward. “Open desktop”, “open pictures” and “open file explorer” keep their usual meaning; say “the desktop folder” or “my pictures” for the folder.",
+                ["open downloads", "open my documents", "open the pictures folder", "open recycle bin", "open this pc", "open the invoices folder in downloads"], CommandFeature.Files,
+                ["go to", "show"], ["folder", "directory", "explorer", "location", "recent", "quick access"]),
+            E(GroupFiles, "Terminal in a folder", "Opens Windows Terminal, PowerShell or Command Prompt in the folder in front, a place you name, or the folder of the selected file.",
+                ["open in terminal", "powershell here", "open downloads in terminal", "open this folder in command prompt"], CommandFeature.Files,
+                ["powershell here", "terminal here", "cmd here"], ["shell", "console", "command line", "cd"]),
+            E(GroupFiles, "Open a folder or file in an app", "Starts the app with the path, in that folder. Visual Studio Code opens the folder; Notepad opens the file. Executable files are shown in Explorer, not run.",
+                ["open this folder in vs code", "open downloads in code", "open the selected file in notepad"], CommandFeature.Files, null, ["editor", "with", "open with"]),
+            E(GroupFiles, "Create a folder or file", "Makes it in the folder in front or the place you name, then selects it in Explorer. Nothing is replaced: if the name exists, it is just shown. Say “dot” for a full stop.",
+                ["create a folder called invoices", "new folder photos in downloads", "create a file called notes dot txt", "new folder"], CommandFeature.Files,
+                ["new folder", "new file", "make a folder"], ["mkdir", "directory", "text file", "touch", "add"]),
+            E(GroupFiles, "Copy a path", "Puts the full path of the folder in front, a place, or the selected file on the clipboard.",
+                ["copy this path", "copy the downloads path", "copy the path of the selected file"], CommandFeature.Files, ["copy path"], ["clipboard", "location", "address"]),
 
             E(GroupWeb, "Search in Chrome", "Opens Chrome with a Google search for what you said.",
                 ["search Chrome for best mechanical keyboard", "google weather in Pune", "look up cats on Chrome", "open Chrome and search for YouTube"], CommandFeature.ChromeSearch,

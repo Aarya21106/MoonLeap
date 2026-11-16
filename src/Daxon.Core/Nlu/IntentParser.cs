@@ -139,6 +139,7 @@ public static partial class IntentParser
 
         if (ParseDesktop(raw) is { } desktop) return desktop;
         if (IsShowDesktop(transcript)) return new ShowDesktopIntent();
+        if (ParseFiles(raw) is { } files) return files;
         if (Match(VideoCall(), raw) is { } v1) return new WhatsAppCallIntent(Name(v1, "c"), true);
         if (Match(VoiceCall(), raw) is { } v2) return new WhatsAppCallIntent(Name(v2, "c"), v2.Groups["v"].Success);
         if (Match(ComposeThenBody(), raw) is { } k0) return new WhatsAppMessageIntent(Name(k0, "c"), Body(k0));

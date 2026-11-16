@@ -62,6 +62,10 @@ Hold **Ctrl+Win** and speak. Daxon transcribes when you release.
 | "new desktop", "go to desktop 2", "next desktop" | Virtual desktops (Windows 11 22H2 or later) |
 | "move Chrome to desktop 2", "open Notepad on a new desktop" | Moves an app's windows to a desktop and switches there; an app that is already open is moved, not started twice |
 | "open power plan", "open device manager", "open Wi-Fi settings" | Opens Windows settings and tools from a fixed allowlist ([`SystemSettings.cs`](src/Daxon.Platform.Windows)) |
+| "open downloads", "open the pictures folder", "open recycle bin", "open this folder" | Opens that place in File Explorer, or brings the window that already shows it forward. "Open desktop", "open pictures" and "open file explorer" keep their usual meaning |
+| "open in terminal", "powershell here", "open this folder in command prompt", "open downloads in VS Code" | Starts Windows Terminal, PowerShell, Command Prompt or an app in the folder Explorer is showing (or the place you name) |
+| "create a folder called invoices", "new folder photos in downloads", "create a file called notes dot txt" | Creates it, then selects it in Explorer. Nothing is replaced, deleted, renamed or moved |
+| "copy this path", "copy the downloads path" | Puts the full path on the clipboard |
 | "search Chrome for best mechanical keyboard" | Searches in Chrome ("open Chrome and search for ..." works too) |
 | "open WhatsApp chat with Mom" | Opens the chat |
 | "message Rahul on WhatsApp I'll be late" | Types the message, then sends only after you say **yes** or press **Y** |

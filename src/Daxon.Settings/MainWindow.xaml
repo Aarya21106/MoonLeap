@@ -470,6 +470,7 @@
                         <c:ToggleCard Icon="&#xE721;" Title="Search in Chrome" Description="Opens a web search in Chrome." Example="“Search Chrome for…”" IsChecked="{Binding ChromeSearch}" />
                         <c:ToggleCard Icon="&#xE8BD;" Title="WhatsApp" Description="Opens a chat or pre-fills a message. You press Enter to send." Example="“Message Mom on WhatsApp”" IsChecked="{Binding WhatsApp}" />
                         <c:ToggleCard Icon="&#xE70F;" Title="Type in an open chat" Description="In a WhatsApp chat that is open in front, what you say that is not a command is typed into the message box. Say “send” to send it." Example="“I'll be there in five minutes”" IsChecked="{Binding TypeInWhatsAppChat}" />
+                        <c:ToggleCard Icon="&#xED25;" Title="Files and folders" Description="Opens folders, a terminal or app in a folder, creates a folder or file, copies a path. Never deletes, renames or moves anything." Example="“Open Downloads”" IsChecked="{Binding Files}" />
                         <c:ToggleCard Icon="&#xE713;" Title="Windows settings and tools" Description="Settings pages and built-in tools." Example="“Open Wi-Fi settings”" IsChecked="{Binding SystemSettings}" />
                     </c:AdaptiveGrid>
 
@@ -698,6 +699,14 @@
                             <ItemsControl Style="{StaticResource PhraseList}">
                                 <sys:String>“Open WhatsApp chat with Mom”</sys:String>
                                 <sys:String>“Message Rahul on WhatsApp I'll be late”</sys:String>
+                            </ItemsControl>
+                        </c:InfoTile>
+                        <c:InfoTile Icon="&#xED25;" Title="Files and folders">
+                            <ItemsControl Style="{StaticResource PhraseList}">
+                                <sys:String>“Open Downloads”</sys:String>
+                                <sys:String>“Open this folder in terminal”</sys:String>
+                                <sys:String>“Create a folder called invoices”</sys:String>
+                                <sys:String>“Copy this path”</sys:String>
                             </ItemsControl>
                         </c:InfoTile>
                         <c:InfoTile Icon="&#xE713;" Title="Windows settings">

@@ -23,6 +23,129 @@ if (args.Length >= 3 && args[0] == "--parse")
     return;
 }
 
+// Usage: Daxon.Eval --latency <wav>
+// Times the cloud engine on one short recording: a brand-new connection every time (cold), then one connection reused (warm), HTTP/1.1 and HTTP/2.
+if (args.Length >= 2 && args[0] == "--latency")
+{
+    var key = Environment.GetEnvironmentVariable("GROQ_API_KEY");
+    if (string.IsNullOrWhiteSpace(key)) key = OperatingSystem.IsWindows() ? SavedCloudKey() : null;
+    if (string.IsNullOrWhiteSpace(key)) { Console.WriteLine("No key."); return; }
+    var sample = ReadWav(args[1]); Daxon.Core.Audio.AudioGain.Normalize(sample);
+    static HttpClient Client(bool h2) => new(new SocketsHttpHandler { PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2) })
+        { Timeout = TimeSpan.FromSeconds(20), DefaultRequestVersion = h2 ? new Version(2, 0) : new Version(1, 1), DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower };
+    async Task<long> Once(HttpClient http)
+    {
+        var g = new GroqRecognizer(() => key, () => "whisper-large-v3-turbo", http: http);
+        var sw = Stopwatch.StartNew(); await g.TranscribeAsync(sample); return sw.ElapsedMilliseconds;
+    }
+    foreach (var h2 in new[] { false, true })
+    {
+        var cold = new List<long>(); var warm = new List<long>();
+        for (int i = 0; i < 3; i++) { using var c = Client(h2); cold.Add(await Once(c)); await Task.Delay(3200); }
+        using (var shared = Client(h2))
+            for (int i = 0; i < 5; i++) { warm.Add(await Once(shared)); await Task.Delay(3200); }
+        Console.WriteLine($"{(h2 ? "HTTP/2  " : "HTTP/1.1")} cold {string.Join("/", cold)} ms   warm {string.Join("/", warm)} ms   ({sample.Length / 16000.0:F1} s clip)");
+    }
+    return;
+}
+
+// Usage: Daxon.Eval --combine <corpus folder> <labeled.jsonl> <out folder> [modes]
+// For each audio treatment, treats every labeled recording as the cloud engine would and joins them (2 s of silence between) into <out>/<mode>.wav,
+// with <out>/<mode>.csv listing each recording's start and end. One upload per mode instead of one request per recording.
+if (args.Length >= 4 && args[0] == "--combine")
+{
+    var modes = (args.Length > 4 ? args[4].Split(',') : Enum.GetNames<Daxon.Core.Audio.CloudPrepMode>()).Select(m => Enum.Parse<Daxon.Core.Audio.CloudPrepMode>(m, true)).ToList();
+    bool boost = Environment.GetEnvironmentVariable("DAXON_EVAL_NOBOOST") != "1";
+    Directory.CreateDirectory(args[3]);
+    var wavs = File.ReadLines(args[2]).Where(l => l.Trim().Length > 0).Select(l => JsonDocument.Parse(l).RootElement)
+        .Where(r => r.GetProperty("intent").GetString() != "multi").Select(r => r.GetProperty("wav").GetString()!).ToList();
+    foreach (var mode in modes)
+    {
+        var joined = new List<float>(); var csv = new List<string> { "n,wav,start_s,end_s" }; int n = 0;
+        foreach (var w in wavs)
+        {
+            var audio = ReadWav(Path.Combine(args[1], w));
+            if (boost) Daxon.Core.Audio.AudioGain.Normalize(audio);
+            var treated = Daxon.Core.Audio.CloudAudioPrep.Prepare(audio, mode);
+            double startSec = joined.Count / 16000.0;
+            joined.AddRange(treated);
+            csv.Add($"{++n},{w},{startSec:F2},{joined.Count / 16000.0:F2}");
+            joined.AddRange(new float[32000]);
+        }
+        File.WriteAllBytes(Path.Combine(args[3], mode + ".wav"), WavEncoder.Encode(joined.ToArray(), 16000));
+        File.WriteAllLines(Path.Combine(args[3], mode + ".csv"), csv);
+        Console.WriteLine($"{mode}: {n} recordings, {joined.Count / 16000.0 / 60:F1} min");
+    }
+    return;
+}
+
+// Usage: Daxon.Eval --transcribe-file <audio file> <out json> [model]
+// Sends one audio file to Groq (key from GROQ_API_KEY or the one saved in Settings) and saves the reply. For files up to the 25 MB limit.
+if (args.Length >= 3 && args[0] == "--transcribe-file")
+{
+    var key = Environment.GetEnvironmentVariable("GROQ_API_KEY");
+    if (string.IsNullOrWhiteSpace(key)) key = OperatingSystem.IsWindows() ? SavedCloudKey() : null;
+    if (string.IsNullOrWhiteSpace(key)) { Console.WriteLine("Set GROQ_API_KEY, or save a key in Settings > Speech first."); return; }
+    using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+    using var form = new MultipartFormDataContent();
+    var fileBytes = new ByteArrayContent(File.ReadAllBytes(args[1]));
+    form.Add(fileBytes, "file", Path.GetFileName(args[1]));
+    form.Add(new StringContent(args.Length > 3 ? args[3] : "whisper-large-v3-turbo"), "model");
+    form.Add(new StringContent("verbose_json"), "response_format");
+    form.Add(new StringContent("en"), "language");
+    form.Add(new StringContent("0"), "temperature");
+    using var req = new HttpRequestMessage(HttpMethod.Post, Daxon.Core.Speech.GroqApi.TranscriptionUrl) { Content = form };
+    req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
+    using var resp = await http.SendAsync(req);
+    var body = await resp.Content.ReadAsStringAsync();
+    Console.WriteLine($"{Path.GetFileName(args[1])}: HTTP {(int)resp.StatusCode}, {body.Length} chars");
+    if (resp.IsSuccessStatusCode) File.WriteAllText(args[2], body);
+    return;
+}
+
+// Usage: GROQ_API_KEY=... Daxon.Eval --groq <corpus folder> <labeled.jsonl> <out folder> [modes] [limit]
+// Sends the labeled recordings to Groq once per audio treatment (modes: Raw,Padded,Light,Standard; default all) and writes <out>/<mode>.jsonl,
+// the labeled file with "text" replaced by what Groq heard. Score each with: DAXON_JSONL=<file> dotnet test --filter ReportEndToEnd.
+// Free tier is 20 requests a minute, so it paces itself (about 3 s per clip). DAXON_EVAL_NOBOOST=1 skips the quiet-audio boost the app applies first.
+if (args.Length >= 4 && args[0] == "--groq")
+{
+    var key = Environment.GetEnvironmentVariable("GROQ_API_KEY");
+    if (string.IsNullOrWhiteSpace(key)) key = OperatingSystem.IsWindows() ? SavedCloudKey() : null; // the one saved in Settings > Speech (same file and encryption as Daxon.Platform.Windows.Settings.CloudKeyStore)
+    if (string.IsNullOrWhiteSpace(key)) { Console.WriteLine("Set GROQ_API_KEY, or save a key in Settings > Speech first."); return; }
+    var modes = (args.Length > 4 ? args[4].Split(',') : Enum.GetNames<Daxon.Core.Audio.CloudPrepMode>()).Select(m => Enum.Parse<Daxon.Core.Audio.CloudPrepMode>(m, true)).ToList();
+    int limit = args.Length > 5 ? int.Parse(args[5]) : int.MaxValue;
+    bool boost = Environment.GetEnvironmentVariable("DAXON_EVAL_NOBOOST") != "1";
+    Directory.CreateDirectory(args[3]);
+    var rows = File.ReadLines(args[2]).Where(l => l.Trim().Length > 0).Select(l => JsonDocument.Parse(l)).Where(d => d.RootElement.GetProperty("intent").GetString() != "multi").Take(limit).ToList();
+    foreach (var mode in modes)
+    {
+        var groq = new GroqRecognizer(() => key, () => "whisper-large-v3-turbo", prep: () => mode);
+        var lines = new List<string>(); int n = 0, failed = 0;
+        foreach (var d in rows)
+        {
+            var wavPath = Path.Combine(args[1], d.RootElement.GetProperty("wav").GetString()!);
+            var audio = ReadWav(wavPath);
+            if (boost) Daxon.Core.Audio.AudioGain.Normalize(audio);
+            string heard = "";
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                try { heard = await groq.TranscribeAsync(audio); break; }
+                catch (CloudSpeechException ex) when (ex.Message.Contains("limit")) { await Task.Delay(30000); }
+                catch (CloudSpeechException ex) { Console.WriteLine($"  {Path.GetFileName(wavPath)}: {ex.Message}"); failed++; break; }
+            }
+            var obj = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(d.RootElement.GetRawText())!;
+            var row = obj.ToDictionary(k => k.Key, k => (object?)k.Value);
+            row["text"] = heard;
+            lines.Add(JsonSerializer.Serialize(row));
+            if (++n % 20 == 0) Console.WriteLine($"  [{mode}] {n}/{rows.Count}");
+            await Task.Delay(3200);
+        }
+        File.WriteAllLines(Path.Combine(args[3], mode + ".jsonl"), lines);
+        Console.WriteLine($"{mode}: {n} clips, {failed} failed -> {Path.Combine(args[3], mode + ".jsonl")}");
+    }
+    return;
+}
+
 // Usage: Daxon.Eval <wav> <startSec> <endSec> <modelDir> [hotwordsFile]
 // Runs one clip through an offline NeMo transducer (Parakeet) model, optionally with a hotwords file.
 
@@ -297,6 +420,14 @@ using var s = recognizer.CreateStream();
 s.AcceptWaveform(16000, clip);
 recognizer.Decode(s);
 Console.WriteLine($"  {s.Result.Text}  ({sw.ElapsedMilliseconds} ms)");
+
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+static string? SavedCloudKey()
+{
+    var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Daxon", "cloud-key.bin");
+    try { return File.Exists(file) ? System.Text.Encoding.UTF8.GetString(System.Security.Cryptography.ProtectedData.Unprotect(File.ReadAllBytes(file), "Daxon.CloudKey.v1"u8.ToArray(), System.Security.Cryptography.DataProtectionScope.CurrentUser)) : null; }
+    catch (Exception) { return null; }
+}
 
 static float[] ReadWav(string path)
 {

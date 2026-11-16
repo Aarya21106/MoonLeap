@@ -126,6 +126,8 @@ public static partial class IntentParser
     private static partial Regex SearchesSomewhereElse();
 
     [GeneratedRegex(@"[\s.,!?;:]+$")] private static partial Regex TrailingPunctuation();
+    /// <summary>The recogniser sometimes puts a comma after the verb ("Message, Rien, Class."), which would hide it from every pattern below.</summary>
+    [GeneratedRegex(@"^(message|messages|msg|text|messier|messy|massage|send|call|ring|dial|tell|search|google|find|chat|video),\s*", Opt)] private static partial Regex VerbComma();
     /// <summary>"um desktop 1": hesitations are not part of the command, and the patterns here read the raw words.</summary>
     [GeneratedRegex(@"\b(?:um+|uh+|er+m?|hmm+|ah+)\b[,.]?\s*", Opt)] private static partial Regex Hesitations();
     [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay)[,\s]+)?(?:daxon[,\s]+)?(?:(?:please|kindly)[,\s]+)?(?:(?:can|could|would|will) you\s+)?(?:(?:i (?:want|need|would like|wanna|['’]d like) you to|go ahead and|let['’]?s|just)\s+)?(?:(?:please|kindly)[,\s]+)?", Opt)]
@@ -135,7 +137,7 @@ public static partial class IntentParser
     {
         var raw = TrailingPunctuation().Replace(LeadingPoliteness().Replace(Hesitations().Replace(transcript, " ").Trim(), ""), "").Trim();
         if (raw.Length == 0) return null;
-        raw = HeardAsMessage(raw);
+        raw = HeardAsMessage(VerbComma().Replace(raw, "$1 "));
 
         if (ParseDesktop(raw) is { } desktop) return desktop;
         if (IsShowDesktop(transcript)) return new ShowDesktopIntent();

@@ -55,6 +55,9 @@ public static class CommandInterpreter
     private static Interpretation Guess(string transcript, IReadOnlyList<AppEntry> installed, Func<IReadOnlyList<AppEntry>> running,
         Func<AppEntry, double>? prior, IReadOnlyList<AppEntry>? tools)
     {
+        // A bare settings name is not a mumbled verb plus a name: "advanced display settings" must not become "close display settings".
+        if (SystemSettings.IsExactName(CommandParser.CleanName(transcript)))
+            return new(InterpretationKind.NotUnderstood, CommandVerb.Open, [], $"Say what to do with it: \"{Shorten(transcript.Trim())}\"");
         Interpretation? chosen = null, asked = null;
         double chosenScore = 0, askedScore = 0;
         foreach (var (command, verbSound) in CommandParser.GuessVerbs(transcript))

@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Daxon.Speech\Daxon.Speech.csproj" />
     <ProjectReference Include="..\..\src\Daxon.Core\Daxon.Core.csproj" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
   </ItemGroup>
 
   <PropertyGroup>

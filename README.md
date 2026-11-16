@@ -158,6 +158,7 @@ Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIB
 ## Acknowledgements
 
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) runs the speech models.
+- [Silero VAD](https://github.com/snakers4/silero-vad) (MIT) finds where speech is in a recording before it is sent to the optional cloud engine.
 - [NVIDIA Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) provides the speech weights (CC BY 4.0). NVIDIA does not endorse Daxon.
 - [CsWin32](https://github.com/microsoft/CsWin32) generates the Win32 bindings, and [NAudio](https://github.com/naudio/NAudio) handles audio capture.
 - [CMU Pronouncing Dictionary](http://www.speech.cs.cmu.edu/cgi-bin/cmudict) powers sound-based name matching.

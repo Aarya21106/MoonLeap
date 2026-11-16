@@ -10,27 +10,35 @@ public sealed class LearnedAliases
     public static string FilePath { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Daxon", "learned-aliases.json");
 
-    private readonly Dictionary<string, string> _spokenToApp = new(StringComparer.OrdinalIgnoreCase);
-    private static string PendingPath { get; } =
+    public static string DefaultPendingPath { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Daxon", "learned-pending.json");
+
+    private readonly Dictionary<string, string> _spokenToApp = new(StringComparer.OrdinalIgnoreCase);
+    private string _filePath = FilePath;
+    private string PendingPath = DefaultPendingPath;
     private readonly Dictionary<string, int> _pending = new(StringComparer.OrdinalIgnoreCase);
     private ConfirmationCounter? _counter;
 
-    public static LearnedAliases Load()
+    /// <summary>Another set of nicknames kept in its own files, such as the ones for contacts.</summary>
+    public static LearnedAliases Load(string filePath, string pendingPath) => Load(new LearnedAliases { _filePath = filePath, PendingPath = pendingPath });
+
+    public static LearnedAliases Load() => Load(new LearnedAliases());
+
+    private static LearnedAliases Load(LearnedAliases learned)
     {
-        var learned = new LearnedAliases();
+        var path = learned._filePath;
         try
         {
-            if (!File.Exists(FilePath)) return learned;
-            using var doc = JsonDocument.Parse(File.ReadAllText(FilePath));
+            if (!File.Exists(path)) return learned;
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
             foreach (var p in doc.RootElement.EnumerateObject())
                 if (p.Value.GetString() is { Length: > 0 } app) learned._spokenToApp[p.Name] = app;
         }
         catch (Exception) { /* a damaged file just means nothing is learned yet */ }
         try
         {
-            if (File.Exists(PendingPath))
-                foreach (var p in JsonDocument.Parse(File.ReadAllText(PendingPath)).RootElement.EnumerateObject())
+            if (File.Exists(learned.PendingPath))
+                foreach (var p in JsonDocument.Parse(File.ReadAllText(learned.PendingPath)).RootElement.EnumerateObject())
                     learned._pending[p.Name] = p.Value.GetInt32();
         }
         catch (Exception) { /* pending counts are only a convenience */ }
@@ -57,8 +65,8 @@ public sealed class LearnedAliases
         }
         if (!permanent) return false;
         _spokenToApp[key] = appDisplayName;
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        using var stream = File.Create(FilePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
+        using var stream = File.Create(_filePath);
         using var w = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
         w.WriteStartObject();
         foreach (var (k, v) in _spokenToApp.OrderBy(x => x.Key)) w.WriteString(k, v);

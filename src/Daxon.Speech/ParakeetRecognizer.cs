@@ -8,7 +8,7 @@ namespace Daxon.Speech;
 /// loaded lazily (call <see cref="Prepare"/> when the hotkey goes down so loading overlaps with speaking) and unloaded
 /// after an idle period, so Daxon holds no speech memory while you are not talking to it.
 /// </summary>
-public sealed class ParakeetRecognizer : IDisposable
+public sealed class ParakeetRecognizer : ISpeechRecognizer, IDisposable
 {
     private readonly Func<string> _modelDir;
     private readonly TimeSpan _idleUnload;

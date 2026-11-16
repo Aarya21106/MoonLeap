@@ -67,6 +67,12 @@ bool OthersWaiting() => Volatile.Read(ref commandsInFlight) > 1;
 // Nothing being recorded, read or run: whatever the notch shows now is final, so it must not be a spinner.
 void SettleIfIdle() { if (Volatile.Read(ref commandsInFlight) == 0 && Volatile.Read(ref voiceInFlight) == 0) notch.Settle(); }
 var usage = UsageStore.Load();
+// Contacts get the same two kinds of memory as apps: who is messaged most (a hint when two names sound alike) and how the user's own pronunciation of a
+// name has been heard before ("3N Class" meant Priyan Class), so a phone book full of "... Class" stops being asked about every time.
+var roamingDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Daxon");
+var contactUsage = UsageStore.Load(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Daxon", "contact-usage.json"));
+var contactAliases = LearnedAliases.Load(Path.Combine(roamingDir, "learned-contact-aliases.json"), Path.Combine(roamingDir, "learned-contact-pending.json"));
+IReadOnlyList<AppEntry> LoadContacts() => contactAliases.Apply(ContactStore.Load());
 
 var loadTimer = Stopwatch.StartNew();
 var catalog = AppCatalog.LoadCached();
@@ -100,8 +106,8 @@ async Task<bool> TryTypeSearchNameAsync(string transcript)
     if (words is < 1 or > 5 || CommandParser.Parse(transcript) is not null) return false;
     if (IntentParser.Parse(transcript) is not (null or WhatsAppLooseIntent)) return false;
 
-    var contacts = ContactStore.Load();
-    var resolved = contacts.Count == 0 ? null : ContactResolver.Resolve(spoken, contacts);
+    var contacts = LoadContacts();
+    var resolved = contacts.Count == 0 ? null : ContactResolver.Resolve(spoken, contacts, contactUsage.Prior);
     var text = resolved is { Kind: not ContactResolution.NotFound, Contact: { } best } ? ContactResolver.SearchText(best.DisplayName) : spoken;
     if (text.Length == 0) text = spoken;
     Console.WriteLine(text == spoken ? $"  -> type in WhatsApp search: \"{text}\"" : $"  -> type in WhatsApp search: \"{text}\" (heard \"{spoken}\")");
@@ -191,12 +197,17 @@ async Task HandleAsync(string transcript)
 
         case WhatsAppComposeIntent compose:
             if (!Cfg().Commands.WhatsApp) { Blocked("WhatsApp"); break; }
-            await ComposeWhatsAppAsync(compose.Contact, mustBeContact: false);
+            // "Send a message to Julian Class hi from Daxon" has no "saying", so the parser takes everything as the name. If those words
+            // are not themselves a contact, the leading ones that are one are the name and the rest is the message.
+            if (ContactResolver.SplitNameAndMessage(compose.Contact, LoadContacts()) is { } composed)
+                await WhatsAppAsync(composed.Name, composed.Body, openOnly: false);
+            else
+                await ComposeWhatsAppAsync(compose.Contact, mustBeContact: false);
             break;
 
         case WhatsAppLooseIntent loose:
             if (!Cfg().Commands.WhatsApp) { Blocked("WhatsApp"); break; }
-            if (ContactResolver.SplitLeading(loose.Words, ContactStore.Load()) is { } split)
+            if (ContactResolver.SplitLeading(loose.Words, LoadContacts()) is { } split)
             {
                 if (split.Body is null) await ComposeWhatsAppAsync(split.Name, mustBeContact: true);
                 else await WhatsAppAsync(split.Name, split.Body, openOnly: false);
@@ -305,8 +316,8 @@ async Task ConfirmAndSendAsync(AppEntry whatsApp, string who, string text)
 
 async Task WhatsAppAsync(string contactName, string? text, bool openOnly)
 {
-    var contacts = ContactStore.Load();
-    var resolved = contacts.Count == 0 ? null : ContactResolver.Resolve(contactName, contacts);
+    var contacts = LoadContacts();
+    var resolved = contacts.Count == 0 ? null : ContactResolver.Resolve(contactName, contacts, contactUsage.Prior);
     if (resolved is null || resolved.Kind == ContactResolution.NotFound)
     {
         // Not a saved contact: it may be a group or someone never imported, so let WhatsApp's own search find it.
@@ -314,7 +325,7 @@ async Task WhatsAppAsync(string contactName, string? text, bool openOnly)
         return;
     }
 
-    var contact = await ConfirmContactAsync(resolved, contacts);
+    var contact = await ConfirmContactAsync(resolved, contacts, contactName);
     if (contact is null) return;
 
     Console.WriteLine(openOnly
@@ -976,14 +987,27 @@ async Task<string?> ListenForMessageAsync(string who)
 }
 
 /// <summary>Found: the contact. Ambiguous: ask, and accept "no, Julian Glass" as a correction. Null when declined, unknown or unanswered.</summary>
-async Task<AppEntry?> ConfirmContactAsync(ContactResult resolved, IReadOnlyList<AppEntry> contacts)
+async Task<AppEntry?> ConfirmContactAsync(ContactResult resolved, IReadOnlyList<AppEntry> contacts, string spoken)
 {
+    void Remember(AppEntry contact, bool wasAsked)
+    {
+        if (Cfg().Privacy.RememberUsage) contactUsage.Record(contact.DisplayName);
+        // A yes to "use contact X?" says what this way of pronouncing the name meant. Stored only after the same yes twice.
+        if (!wasAsked || !Cfg().Commands.LearnNicknames || !AliasPolicy.IsLearnable(spoken)) return;
+        if (TextNormalizer.Squash(spoken) == TextNormalizer.Squash(contact.DisplayName)) return;
+        Console.WriteLine(contactAliases.Learn(spoken, contact.DisplayName)
+            ? $"  (learned: \"{spoken}\" means {contact.DisplayName})"
+            : $"  (noted: if \"{spoken}\" means {contact.DisplayName} again, I will remember it)");
+    }
+
     var asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    bool questioned = false; // once the user has been asked, whoever they end up accepting is what their way of saying the name meant
     for (int attempt = 0; attempt < 3; attempt++)
     {
-        if (resolved.Kind == ContactResolution.Found) return resolved.Contact;
+        if (resolved.Kind == ContactResolution.Found) { Remember(resolved.Contact!, wasAsked: questioned); return resolved.Contact; }
         if (resolved.Kind != ContactResolution.Ambiguous) return null;
-        if (await AskAsync($"use contact \"{resolved.Contact!.DisplayName}\"?", sticky: true, correctable: true)) return resolved.Contact;
+        questioned = true;
+        if (await AskAsync($"use contact \"{resolved.Contact!.DisplayName}\"?", sticky: true, correctable: true)) { Remember(resolved.Contact, wasAsked: true); return resolved.Contact; }
         asked.Add(resolved.Contact.DisplayName);
         string? correction; lock (pendingLock) { correction = pendingCorrection; pendingCorrection = null; }
         if (correction is null)
@@ -994,7 +1018,7 @@ async Task<AppEntry?> ConfirmContactAsync(ContactResult resolved, IReadOnlyList<
             continue;
         }
         Console.WriteLine($"  -> Looking for \"{correction}\" instead");
-        resolved = ContactResolver.Resolve(correction, contacts);
+        resolved = ContactResolver.Resolve(correction, contacts, contactUsage.Prior);
         if (resolved.Kind == ContactResolution.NotFound)
         {
             notch.Show(NotchKind.Error, "No such contact", NotchPolicy.TailForDisplay(correction, 40));
@@ -1008,12 +1032,12 @@ async Task<AppEntry?> ConfirmContactAsync(ContactResult resolved, IReadOnlyList<
 async Task CallWhatsAppAsync(string spokenName, bool video)
 {
     var kind = video ? "video call" : "call";
-    var contacts = ContactStore.Load();
-    var resolved = contacts.Count == 0 ? null : ContactResolver.Resolve(spokenName, contacts);
+    var contacts = LoadContacts();
+    var resolved = contacts.Count == 0 ? null : ContactResolver.Resolve(spokenName, contacts, contactUsage.Prior);
     AppEntry? contact = null; // null: not in contacts.json, so WhatsApp's own search finds the chat and the call button is pressed there
     if (resolved is not null && resolved.Kind != ContactResolution.NotFound)
     {
-        contact = await ConfirmContactAsync(resolved, contacts);
+        contact = await ConfirmContactAsync(resolved, contacts, spokenName);
         if (contact is null) return;
     }
     var who = contact?.DisplayName ?? spokenName;
@@ -1085,12 +1109,12 @@ async Task CallWhatsAppAsync(string spokenName, bool video)
 /// <summary>"Send a message to X": open the chat, listen for the words, put them in the box, ask, then send.</summary>
 async Task ComposeWhatsAppAsync(string spokenName, bool mustBeContact)
 {
-    var contacts = ContactStore.Load();
-    var resolved = contacts.Count == 0 ? null : ContactResolver.Resolve(spokenName, contacts);
+    var contacts = LoadContacts();
+    var resolved = contacts.Count == 0 ? null : ContactResolver.Resolve(spokenName, contacts, contactUsage.Prior);
     AppEntry? contact = null;
     if (resolved is not null && resolved.Kind != ContactResolution.NotFound)
     {
-        contact = await ConfirmContactAsync(resolved, contacts);
+        contact = await ConfirmContactAsync(resolved, contacts, spokenName);
         if (contact is null) return; // declined, corrected to nobody, or no answer
     }
     if (contact is null && mustBeContact)
@@ -1157,7 +1181,7 @@ bool HandledAsAnswer(string text)
         case Answer.No: waiting.TrySetResult(false); return true;
     }
     // "no, Ragul Class", or just "Ragul Class" / "send a message to Ragul Class" said again after a misheard name.
-    if (correctable && (ConfirmationParser.Correction(text) ?? ContactResolver.NameFromReply(text, ContactStore.Load())) is { } name)
+    if (correctable && (ConfirmationParser.Correction(text) ?? ContactResolver.NameFromReply(text, LoadContacts())) is { } name)
     {
         lock (pendingLock) pendingCorrection = name;
         waiting.TrySetResult(false);
@@ -1262,9 +1286,21 @@ IReadOnlyList<string> HotwordPhrases() =>
         .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 bool settingsOpenedForModel = false;
 bool useHotwords = Environment.GetEnvironmentVariable("DAXON_HOTWORDS") == "1" || Cfg().Speech.NameHotwords;
-using var recognizer = new ParakeetRecognizer(() => FindModelDir(ResolveModelName() ?? "none"), idleUnload: TimeSpan.FromMinutes(Cfg().Speech.UnloadAfterMinutes),
+using var localRecognizer = new ParakeetRecognizer(() => FindModelDir(ResolveModelName() ?? "none"), idleUnload: TimeSpan.FromMinutes(Cfg().Speech.UnloadAfterMinutes),
     hotwordPhrases: useHotwords ? HotwordPhrases : null);
-Console.WriteLine($"Speech model: {ResolveModelName() ?? "none installed (Settings > Speech)"}{(useHotwords ? " with name hotwords" : "")}");
+// The cloud engine (Settings > Speech > Cloud): Groq's hosted Whisper with the user's own key. Names are sent as a soft hint only when "Favour names I use" is on.
+bool UsingCloud() => Cfg().Speech.Engine == SpeechEngine.Cloud;
+var cloudRecognizer = new GroqRecognizer(CloudKeyStore.Load, () => Cfg().Speech.CloudModel,
+    names: () => Cfg().Speech.NameHotwords ? HotwordPhrases() : []);
+ISpeechRecognizer recognizer = new EngineRecognizer(localRecognizer, cloudRecognizer, UsingCloud, () => ResolveModelName() is not null,
+    onFallback: reason =>
+    {
+        Console.WriteLine($"  cloud speech unavailable ({reason}); using the local model");
+        notch.Show(NotchKind.Warning, "Cloud speech unavailable", reason);
+    });
+Console.WriteLine(UsingCloud()
+    ? $"Speech: cloud ({Cfg().Speech.CloudModel}), {(CloudKeyStore.Exists ? "key saved" : "no key yet (Settings > Speech)")}"
+    : $"Speech model: {ResolveModelName() ?? "none installed (Settings > Speech)"}{(useHotwords ? " with name hotwords" : "")}");
 
 // Between commands the loaded model is handed back to Windows (see WorkingSet), a few seconds after the last transcription.
 // The next command pays about 35 ms to touch it again.
@@ -1401,7 +1437,15 @@ async Task HearAsync(Utterance heard)
     // noise it sometimes invents a word.
     bool anySpeech = SpeechEndpoint.HasSpeech(audio);
     var gain = anySpeech && Boost() ? AudioGain.Normalize(audio) : 1f;
-    var text = anySpeech ? await Task.Run(() => recognizer.TranscribeAsync(audio)) : "";
+    string text;
+    try { text = anySpeech ? await Task.Run(() => recognizer.TranscribeAsync(audio)) : ""; }
+    catch (CloudSpeechException ex)
+    {
+        EndPreviewLine();
+        Console.WriteLine($"  cloud speech failed: {ex.Message}");
+        notch.Show(NotchKind.Error, "Cloud speech failed", ex.Message);
+        return;
+    }
     if (raw is not null)
     {
         var stem = Path.Combine(corpusDir!, DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
@@ -1469,10 +1513,11 @@ try
             {
                 case ChordSignal.Started:
                     if (paused || !Cfg().General.Enabled) break; // paused from the tray or switched off in Settings
-                    if (ResolveModelName() is null)
+                    if (UsingCloud() ? !CloudKeyStore.Exists && ResolveModelName() is null : ResolveModelName() is null)
                     {
-                        // First run: there is nothing to listen with yet. Say so and open the page that installs one.
-                        notch.Show(NotchKind.Error, "No speech model", "Install one in Settings > Speech");
+                        // First run: there is nothing to listen with yet. Say so and open the page that sets one up.
+                        if (UsingCloud()) notch.Show(NotchKind.Error, "No Groq key", "Add one in Settings > Speech");
+                        else notch.Show(NotchKind.Error, "No speech model", "Install one in Settings > Speech");
                         if (!settingsOpenedForModel) { settingsOpenedForModel = true; SettingsApp.Open("Speech"); }
                         break;
                     }

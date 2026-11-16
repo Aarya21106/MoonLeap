@@ -8,6 +8,7 @@ using Daxon.Core.Models;
 using Daxon.Core.Nlu;
 using Daxon.Core.Settings;
 using Daxon.Platform.Windows.Settings;
+using Daxon.Core.Speech;
 using Daxon.Settings.Models;
 
 namespace Daxon.Settings.ViewModels;
@@ -37,6 +38,8 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     public static readonly IReadOnlyList<Choice> IdleChoices = [new("Small pill", IdleStyle.Pill), new("Hidden", IdleStyle.Hidden)];
     public static readonly IReadOnlyList<Choice> SizeChoices = [new("Compact", NotchSize.Compact), new("Comfortable", NotchSize.Comfortable)];
     public static readonly IReadOnlyList<Choice> DisplayChoices = [new("Primary display", NotchDisplay.Primary), new("Display with the mouse", NotchDisplay.CursorDisplay)];
+    public static readonly IReadOnlyList<Choice> EngineChoices = [new("Local", SpeechEngine.Local), new("Cloud", SpeechEngine.Cloud)];
+    public static readonly IReadOnlyList<Choice> CloudModelChoices = [new("Whisper large v3 turbo (fast)", CloudModels.Turbo), new("Whisper large v3 (most accurate)", CloudModels.Large)];
     public static readonly IReadOnlyList<Choice> DebugAudioChoices = [new("Off", DebugAudioMode.Off), new("Keep the last recording", DebugAudioMode.Last), new("Keep every recording", DebugAudioMode.All)];
 
     private readonly SettingsStore _store;
@@ -116,7 +119,58 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     public ObservableCollection<ModelItem> Models { get; } = [];
     // The combo box briefly reports null while its list is rebuilt after an install or uninstall; that must not reach settings.json.
     public string? SpeechModel { get => _s.Speech.Model; set { if (value is not null) Set(_s.Speech.Model, value, v => _s.Speech.Model = v); } }
-    public bool NoModelInstalled => !Models.Any(m => m.Installed) && SpeechModels.Count <= 1;
+    public bool NoModelInstalled => IsLocalEngine && !Models.Any(m => m.Installed) && SpeechModels.Count <= 1;
+
+    public SpeechEngine Engine
+    {
+        get => _s.Speech.Engine;
+        set
+        {
+            if (!Set(_s.Speech.Engine, value, v => _s.Speech.Engine = v)) return;
+            foreach (var n in new[] { nameof(IsLocalEngine), nameof(IsCloudEngine), nameof(NoModelInstalled), nameof(SpeechSubtitle), nameof(PrivacySubtitle),
+                nameof(PrivacyTitle), nameof(PrivacyDescription), nameof(NoCloudTitle), nameof(NoCloudDescription) }) Raise(n);
+        }
+    }
+    public bool IsLocalEngine => _s.Speech.Engine == SpeechEngine.Local;
+    public bool IsCloudEngine => _s.Speech.Engine == SpeechEngine.Cloud;
+    public string? CloudModel { get => _s.Speech.CloudModel; set { if (value is not null) Set(_s.Speech.CloudModel, value, v => _s.Speech.CloudModel = v); } }
+    public string SpeechSubtitle => IsCloudEngine ? "Turns your voice into text with Groq's hosted Whisper, using your own free API key." : "Turns your voice into text, entirely on this PC.";
+
+    // Cloud key. The key itself never enters settings.json; it is encrypted for this Windows account (see CloudKeyStore).
+    private string? _keyMessage;
+    private bool _keyOk;
+    private bool _checkingKey;
+    public bool HasApiKey => CloudKeyStore.Exists;
+    public bool KeyOk => _keyOk || (HasApiKey && _keyMessage is null);
+    public string KeyStatus => _checkingKey ? "Checking…" : _keyMessage ?? (HasApiKey ? "Key saved" : "No key yet");
+
+    public async Task SaveApiKeyAsync(string key)
+    {
+        key = key.Trim();
+        if (key.Length == 0) return;
+        CloudKeyStore.Save(key);
+        _keyOk = false; _keyMessage = null; _checkingKey = true; RaiseKeyState();
+        var problem = await GroqApi.CheckKeyAsync(key);
+        _checkingKey = false;
+        _keyOk = problem is null;
+        _keyMessage = problem is null ? "Key saved and working" : problem;
+        RaiseKeyState();
+    }
+
+    public void RemoveApiKey()
+    {
+        CloudKeyStore.Delete();
+        _keyOk = false; _keyMessage = null; _checkingKey = false;
+        RaiseKeyState();
+    }
+
+    private void RaiseKeyState() { Raise(nameof(HasApiKey)); Raise(nameof(KeyOk)); Raise(nameof(KeyStatus)); }
+
+    public string PrivacySubtitle => IsCloudEngine ? "Your voice goes to Groq only while Cloud speech is on." : "Your voice stays on this PC.";
+    public string PrivacyTitle => IsCloudEngine ? "Recognised by Groq" : "Recognised on this PC";
+    public string PrivacyDescription => IsCloudEngine ? "Each recording is sent to Groq to be turned into text." : "Speech never leaves your computer.";
+    public string NoCloudTitle => IsCloudEngine ? "Your own key" : "No cloud calls";
+    public string NoCloudDescription => IsCloudEngine ? "Encrypted for your Windows account. Switch to Local to keep audio on this PC." : "Audio is never uploaded.";
     public string ModelsFolder => ModelLocations.UserRoot;
     public bool IsInstalling => _installing is not null;
     public bool LivePreview { get => _s.Speech.LivePreview; set => Set(_s.Speech.LivePreview, value, v => _s.Speech.LivePreview = v); }

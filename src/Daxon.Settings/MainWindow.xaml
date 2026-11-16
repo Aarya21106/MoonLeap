@@ -310,7 +310,52 @@
             <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=2}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Speech" Style="{StaticResource Text.PageTitle}" />
-                    <TextBlock Text="Turns your voice into text, entirely on this PC." Style="{StaticResource Text.PageSubtitle}" />
+                    <TextBlock Text="{Binding SpeechSubtitle}" Style="{StaticResource Text.PageSubtitle}" />
+
+                    <TextBlock Text="Engine" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Icon="&#xE753;" Title="Speech engine" Description="Local runs a model on this PC. Cloud sends each recording to Groq.">
+                                <ListBox Style="{StaticResource Segmented}" ItemsSource="{x:Static vm:SettingsViewModel.EngineChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                         SelectedValue="{Binding Engine}" AutomationProperties.Name="Speech engine" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+
+                    <StackPanel Visibility="{Binding IsCloudEngine, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="Cloud (Groq)" Style="{StaticResource Text.GroupTitle}" />
+                        <Border Style="{StaticResource Card}">
+                            <c:SettingsCard>
+                                <c:SettingRow Icon="&#xE192;" Title="Groq API key" Description="Stored encrypted for your Windows account only. It is never written to settings.json.">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse>
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding KeyOk}" Value="True"><Setter Property="Fill" Value="{DynamicResource Brush.Success}" /></DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+                                        <TextBlock Text="{Binding KeyStatus}" Style="{StaticResource StatusText}" Margin="0,0,12,0" />
+                                        <PasswordBox x:Name="ApiKeyBox" Width="180" VerticalContentAlignment="Center" AutomationProperties.Name="Groq API key" />
+                                        <Button Content="Save" Padding="12,5" Margin="8,0,0,0" Click="OnSaveKeyClicked" AutomationProperties.Name="Save API key" />
+                                        <Button Content="Remove" Padding="12,5" Margin="6,0,0,0" Click="OnRemoveKeyClicked" AutomationProperties.Name="Remove API key"
+                                                Visibility="{Binding HasApiKey, Converter={StaticResource BoolToVisibility}}" />
+                                    </StackPanel>
+                                </c:SettingRow>
+                                <c:SettingRow Icon="&#xE71B;" Title="Get a free key" Description="Opens console.groq.com/keys in your browser. The free tier is enough for everyday use.">
+                                    <Button Content="Open" Padding="12,5" Click="OnGetKeyClicked" AutomationProperties.Name="Open the Groq key page" />
+                                </c:SettingRow>
+                                <c:SettingRow Icon="&#xE950;" Title="Cloud model" Description="Turbo is faster and cheaper. Large is a little more accurate.">
+                                    <ComboBox Width="260" ItemsSource="{x:Static vm:SettingsViewModel.CloudModelChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                              SelectedValue="{Binding CloudModel}" AutomationProperties.Name="Cloud model" />
+                                </c:SettingRow>
+                            </c:SettingsCard>
+                        </Border>
+                        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="2,10,0,0"
+                                   Text="While Cloud is on, each recording is sent to Groq to be transcribed (no live text). If Groq cannot be reached, Daxon uses an installed local model instead." />
+                    </StackPanel>
 
                     <Border Margin="0,20,0,0" Padding="14,11" CornerRadius="10" Background="{DynamicResource Brush.WarningSoft}"
                             Visibility="{Binding NoModelInstalled, Converter={StaticResource BoolToVisibility}}">
@@ -320,6 +365,7 @@
                         </DockPanel>
                     </Border>
 
+                    <StackPanel Visibility="{Binding IsLocalEngine, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel Margin="0,30,0,10">
                         <Button DockPanel.Dock="Right" Padding="12,5" Click="OnOpenModelsClicked" ToolTip="{Binding ModelsFolder}" AutomationProperties.Name="Open models folder">
                             <StackPanel Orientation="Horizontal">
@@ -420,14 +466,16 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
+                    </StackPanel>
+
                     <TextBlock Text="Recognition" Style="{StaticResource Text.GroupTitle}" />
                     <Border Style="{StaticResource Card}">
                         <c:SettingsCard>
-                            <c:SettingRow Icon="&#xE950;" Title="Speech model" Badge="Needs restart" Description="Automatic picks the most accurate English model you have installed.">
+                            <c:SettingRow Visibility="{Binding IsLocalEngine, Converter={StaticResource BoolToVisibility}}" Icon="&#xE950;" Title="Speech model" Badge="Needs restart" Description="Automatic picks the most accurate English model you have installed.">
                                 <ComboBox Width="210" ItemsSource="{Binding SpeechModels}" DisplayMemberPath="Label" SelectedValuePath="Value"
                                           SelectedValue="{Binding SpeechModel}" AutomationProperties.Name="Speech model" />
                             </c:SettingRow>
-                            <c:SettingRow Icon="&#xE8C1;" Title="Live text while speaking" Description="Turn off to use less CPU while you talk.">
+                            <c:SettingRow Visibility="{Binding IsLocalEngine, Converter={StaticResource BoolToVisibility}}" Icon="&#xE8C1;" Title="Live text while speaking" Description="Turn off to use less CPU while you talk.">
                                 <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding LivePreview}" AutomationProperties.Name="Live text while speaking" />
                             </c:SettingRow>
                             <c:SettingRow Icon="&#xE77B;" Title="Favour names I use" Badge="Needs restart" Description="Helps with app and contact names. Experimental: can change ordinary words.">
@@ -439,6 +487,7 @@
                         </c:SettingsCard>
                     </Border>
 
+                    <StackPanel Visibility="{Binding IsLocalEngine, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock Text="Memory" Style="{StaticResource Text.GroupTitle}" />
                     <Border Style="{StaticResource Card}">
                         <c:SettingsCard>
@@ -451,6 +500,7 @@
                             </c:SettingRow>
                         </c:SettingsCard>
                     </Border>
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
 
@@ -610,11 +660,11 @@
             <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=5}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Privacy &amp; data" Style="{StaticResource Text.PageTitle}" />
-                    <TextBlock Text="Your voice stays on this PC." Style="{StaticResource Text.PageSubtitle}" />
+                    <TextBlock Text="{Binding PrivacySubtitle}" Style="{StaticResource Text.PageSubtitle}" />
 
                     <c:AdaptiveGrid MinColumnWidth="210" MaxColumns="3" Margin="0,24,0,0">
-                        <c:InfoTile IsAccent="True" Icon="&#xEA18;" Title="Recognised on this PC" Description="Speech never leaves your computer." />
-                        <c:InfoTile IsAccent="True" Icon="&#xE774;" Title="No cloud calls" Description="Audio is never uploaded." />
+                        <c:InfoTile IsAccent="True" Icon="&#xEA18;" Title="{Binding PrivacyTitle}" Description="{Binding PrivacyDescription}" />
+                        <c:InfoTile IsAccent="True" Icon="&#xE774;" Title="{Binding NoCloudTitle}" Description="{Binding NoCloudDescription}" />
                         <c:InfoTile IsAccent="True" Icon="&#xE950;" Title="Processed in memory" Description="Nothing is recorded unless you ask below." />
                     </c:AdaptiveGrid>
 

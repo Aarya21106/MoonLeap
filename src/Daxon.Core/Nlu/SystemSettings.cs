@@ -31,7 +31,8 @@ public static partial class SystemSettings
     public static readonly IReadOnlyList<SettingsTarget> All =
     [
         T("Environment Variables", "rundll32.exe", "sysdm.cpl,EditEnvironmentVariables",
-            "environment variables", "environment variable", "environmental variables", "env variables", "env vars", "path variables", "system variables"),
+            "environment variables", "environment variable", "environmental variables", "env variables", "env vars", "path variables", "system variables",
+            "system environment", "system environments", "system environment variables", "environment settings", "environment variable settings"),
         T("Power Options", "control.exe", "powercfg.cpl",
             "power plan", "power plans", "power options", "power option", "power mode plan", "change power plan"),
         T("Power & Sleep Settings", "ms-settings:powersleep", null, "power and sleep", "sleep settings", "power settings", "screen and sleep"),
@@ -166,6 +167,13 @@ public static partial class SystemSettings
         if (!m.Success || m.Groups["t"].Value.Split(' ').Length > CommandParser.MaxTargetWords) return null; // ordinary talking, not a command
         if (Find(m.Groups["t"].Value) is not { } target) return null;
         return (target, m.Groups["v"].Value is "close" or "closed" or "closing" or "quit" or "exit" or "shut down" or "shut" or "stop" or "end");
+    }
+
+    /// <summary>True when the words are exactly a settings page's name or alias, with nothing mumbled around them ("advanced display settings").</summary>
+    public static bool IsExactName(string name)
+    {
+        if (Index.ContainsKey(TextNormalizer.Squash(name))) return true;
+        return Index.ContainsKey(TextNormalizer.Squash(Suffix().Replace(TextNormalizer.Normalize(name), "")));
     }
 
     public static SettingsTarget? Find(string name)

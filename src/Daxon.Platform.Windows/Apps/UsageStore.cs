@@ -10,16 +10,21 @@ public sealed class UsageStore
     public static string FilePath { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Daxon", "usage.json");
 
+    private string _path = FilePath;
     private readonly Dictionary<string, (int Count, DateTime Last)> _usage = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _gate = new();
 
-    public static UsageStore Load()
+    /// <summary>Usage kept in its own file, such as how often each contact is messaged.</summary>
+    public static UsageStore Load(string path) => Load(new UsageStore { _path = path });
+
+    public static UsageStore Load() => Load(new UsageStore());
+
+    private static UsageStore Load(UsageStore store)
     {
-        var store = new UsageStore();
         try
         {
-            if (!File.Exists(FilePath)) return store;
-            using var doc = JsonDocument.Parse(File.ReadAllText(FilePath));
+            if (!File.Exists(store._path)) return store;
+            using var doc = JsonDocument.Parse(File.ReadAllText(store._path));
             foreach (var app in doc.RootElement.EnumerateObject())
                 store._usage[app.Name] = (app.Value.GetProperty("count").GetInt32(), app.Value.GetProperty("last").GetDateTime());
         }
@@ -52,8 +57,8 @@ public sealed class UsageStore
 
     private void Save()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        using var stream = File.Create(FilePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+        using var stream = File.Create(_path);
         using var w = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
         w.WriteStartObject();
         foreach (var (name, (count, last)) in _usage.OrderBy(x => x.Key))

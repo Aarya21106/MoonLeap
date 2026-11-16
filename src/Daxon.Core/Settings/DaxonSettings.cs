@@ -32,8 +32,15 @@ public sealed class NotchSettings
     public NotchDisplay Display { get; set; } = NotchDisplay.Primary;
 }
 
+public enum SpeechEngine { Local, Cloud }
+
 public sealed class SpeechSettings
 {
+    /// <summary>Where speech is turned into text: on this PC (a downloaded model) or by Groq's hosted Whisper (needs the user's own API key, stored encrypted outside this file).</summary>
+    public SpeechEngine Engine { get; set; } = SpeechEngine.Local;
+    /// <summary>Groq model used when <see cref="Engine"/> is Cloud: whisper-large-v3-turbo (fast, cheap) or whisper-large-v3 (most accurate).</summary>
+    public string CloudModel { get; set; } = CloudModels.Turbo;
+
     /// <summary>"auto" picks the most accurate installed model (parakeet-unified, v2, v3, 110m); or a folder name under models/.</summary>
     public string Model { get; set; } = "auto";
     public bool LivePreview { get; set; } = true;
@@ -41,6 +48,13 @@ public sealed class SpeechSettings
     public bool BoostQuietAudio { get; set; }
     /// <summary>Unload the speech model (about 700 MB; 190 MB for parakeet-110m) after this many idle minutes.</summary>
     public int UnloadAfterMinutes { get; set; } = 5;
+}
+
+public static class CloudModels
+{
+    public const string Turbo = "whisper-large-v3-turbo";
+    public const string Large = "whisper-large-v3";
+    public static bool IsKnown(string? id) => id is Turbo or Large;
 }
 
 public sealed class CommandSettings
@@ -88,6 +102,7 @@ public sealed class DaxonSettings
         General.ReleaseTailMs = Math.Clamp(General.ReleaseTailMs, 0, 600);
         Notch.ResultSeconds = double.IsFinite(Notch.ResultSeconds) ? Math.Clamp(Notch.ResultSeconds, 1, 10) : 2.5;
         Speech.Model = string.IsNullOrWhiteSpace(Speech.Model) ? "auto" : Speech.Model.Trim();
+        Speech.CloudModel = CloudModels.IsKnown(Speech.CloudModel?.Trim()) ? Speech.CloudModel!.Trim() : CloudModels.Turbo;
         Speech.UnloadAfterMinutes = Math.Clamp(Speech.UnloadAfterMinutes, 1, 120);
         Commands.AnswerTimeoutSeconds = Math.Clamp(Commands.AnswerTimeoutSeconds, 5, 120);
         return this;

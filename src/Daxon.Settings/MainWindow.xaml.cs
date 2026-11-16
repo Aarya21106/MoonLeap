@@ -89,6 +89,18 @@ public partial class MainWindow : Window
 
     private void OnOpenModelsClicked(object sender, RoutedEventArgs e) => ViewModel.OpenModelsFolder();
 
+    private async void OnSaveKeyClicked(object sender, RoutedEventArgs e)
+    {
+        var key = ApiKeyBox.Password;
+        ApiKeyBox.Clear(); // the key is not kept in the window once it is saved
+        await ViewModel.SaveApiKeyAsync(key);
+    }
+
+    private void OnRemoveKeyClicked(object sender, RoutedEventArgs e) => ViewModel.RemoveApiKey();
+
+    private void OnGetKeyClicked(object sender, RoutedEventArgs e) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://console.groq.com/keys") { UseShellExecute = true })?.Dispose();
+
     private void OnOpenRoamingClicked(object sender, RoutedEventArgs e) => ViewModel.OpenFolder(SettingsViewModel.RoamingFolder);
     private void OnOpenLocalClicked(object sender, RoutedEventArgs e) => ViewModel.OpenFolder(SettingsViewModel.LocalFolder);
     private void OnEditContactsClicked(object sender, RoutedEventArgs e) => ViewModel.EditContacts();

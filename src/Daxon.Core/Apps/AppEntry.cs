@@ -11,7 +11,7 @@ public static class AppAliases
 {
     private static readonly (string Alias, string NameContains)[] Table =
     [
-        ("vs code", "visual studio code"), ("vscode", "visual studio code"), ("code", "visual studio code"),
+        ("vs code", "visual studio code"), ("vscode", "visual studio code"), ("vsc", "visual studio code"), ("code", "visual studio code"),
         ("edge", "microsoft edge"), ("explorer", "file explorer"), ("files", "file explorer"),
         ("terminal", "terminal"), ("cmd", "command prompt"), ("command prompt", "command prompt"),
         ("chat gpt", "chatgpt"), ("gpt", "chatgpt"), ("store", "microsoft store"),

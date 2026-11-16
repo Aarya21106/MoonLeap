@@ -48,7 +48,7 @@ gh attestation verify .\Daxon-<version>-win-x64.zip --repo Cosmos-0118/Daxon
 
 ## Hardening notes
 
-- Speech recognition runs on the device with sherpa-onnx; no cloud service is called.
+- Speech recognition runs on the device with sherpa-onnx by default; no cloud service is called. If the user switches to the optional Cloud engine (Settings → Speech), each recording is sent to Groq, using the user's own API key, which is stored encrypted with Windows DPAPI (current account) in `%LOCALAPPDATA%\Daxon\cloud-key.bin` and never in `settings.json`.
 - Models are downloaded only when you press Install, over HTTPS from the sherpa-onnx release, and used only if they match a SHA-256 pinned in the source.
 - Local data stays under `%APPDATA%\Daxon` and `%LOCALAPPDATA%\Daxon`.
 - Closing an app by force, and sending a WhatsApp message, both need a spoken or typed yes first.

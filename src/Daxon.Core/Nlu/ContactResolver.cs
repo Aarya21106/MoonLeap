@@ -11,20 +11,69 @@ public static class ContactResolver
 {
     private const double NextGuessWindow = 0.15;
 
-    public static ContactResult Resolve(string spokenName, IReadOnlyList<AppEntry> contacts)
+    /// <param name="prior">Optional preference for people messaged often or lately; only lifts a contact that already resembles what was said.</param>
+    public static ContactResult Resolve(string spokenName, IReadOnlyList<AppEntry> contacts, Func<AppEntry, double>? prior = null)
     {
-        var ranked = AppMatcher.Rank(spokenName, contacts);
+        var ranked = AppMatcher.Rank(spokenName, contacts, prior);
         if (ranked.Count == 0 || ranked[0].Score < CommandInterpreter.ConfirmThreshold)
             return new(ContactResolution.NotFound, null, []);
 
         double second = ranked.Count > 1 ? ranked[1].Score : 0;
         if (ranked[0].Score >= CommandInterpreter.ExecuteThreshold && ranked[0].Score - second >= 0.04)
             return new(ContactResolution.Found, ranked[0].App, [ranked[0].App]);
+        // A phone book where dozens of names end alike scores them all alike, so a clearly best name was still asked about every time.
+        // Judged on the part that differs, one name that stands well clear of the rest is used without asking (what is typed is still confirmed before it is sent).
+        if (DistinctLead(spokenName, contacts, prior) is { } clear && clear.App.Id == ranked[0].App.Id && clear.App.DisplayName == ranked[0].App.DisplayName)
+            return new(ContactResolution.Found, ranked[0].App, [ranked[0].App]);
 
         // The runners-up are what is asked next if the first suggestion is declined, so only ones close to the best are worth asking about.
         return new(ContactResolution.Ambiguous, ranked[0].App,
             ranked.Where(m => m.Score >= CommandInterpreter.ConfirmThreshold && m.Score >= ranked[0].Score - NextGuessWindow).Take(3).Select(m => m.App).ToList());
     }
+
+    private const double DistinctMinScore = 0.50;
+    private const double DistinctMinLead = 0.15;
+
+    /// <summary>
+    /// Phone books are full of names that share a last word ("Priyan Class", "Julian Class"; "Sir", "Mam"). That word says nothing about who is meant.
+    /// When the spoken name ends in such a word (however it was heard: "glass", "plus"), the contacts that end in it are ranked on the part that differs;
+    /// returns the best of them when it clearly stands apart, else null.
+    /// </summary>
+    private static AppMatch? DistinctLead(string spoken, IReadOnlyList<AppEntry> contacts, Func<AppEntry, double>? prior)
+    {
+        var words = TextNormalizer.Normalize(spoken).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 2) return null;
+        string? suffix = null; double suffixSound = 0;
+        foreach (var g in SharedLastWords(contacts))
+        {
+            double sound = SoundMatcher.Compare(words[^1], g);
+            if (sound > suffixSound) { suffix = g; suffixSound = sound; }
+        }
+        if (suffix is null || suffixSound < SuffixSound) return null;
+
+        var group = contacts.Where(c => LastWord(c.DisplayName) == suffix).ToList();
+        var byDistinctName = group.Select(c => new AppEntry(WithoutLast(c.DisplayName), c.Id,
+            [.. c.Aliases.Select(a => LastWord(a) == suffix ? WithoutLast(a) : a)], c.Publisher)).ToList();
+        var ranked = AppMatcher.Rank(string.Join(' ', words[..^1]), byDistinctName, prior);
+        if (ranked.Count == 0 || ranked[0].Score < DistinctMinScore) return null;
+        double next = ranked.Count > 1 ? ranked[1].Score : 0;
+        if (ranked[0].Score - next < DistinctMinLead) return null;
+        return new AppMatch(group.First(c => c.Id == ranked[0].App.Id && WithoutLast(c.DisplayName) == ranked[0].App.DisplayName), ranked[0].Score);
+    }
+
+    private const double SuffixSound = 0.55;
+
+    private static string LastWord(string name) => TextNormalizer.Normalize(name).Split(' ', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "";
+    private static string WithoutLast(string name)
+    {
+        var w = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return w.Length <= 1 ? name : string.Join(' ', w[..^1]);
+    }
+
+    /// <summary>Last words that end several contacts ("class", "sir", "mam"): at least three, and at least 3% of the book.</summary>
+    private static IReadOnlyList<string> SharedLastWords(IReadOnlyList<AppEntry> contacts) =>
+        contacts.Where(c => TextNormalizer.Normalize(c.DisplayName).Contains(' ')).GroupBy(c => LastWord(c.DisplayName))
+            .Where(g => g.Key.Length > 0 && g.Count() >= Math.Max(3, contacts.Count * 3 / 100)).Select(g => g.Key).ToList();
 
     /// <summary>A saved contact name as it can be typed into WhatsApp's search box: letters, digits and name punctuation only (emoji and symbols dropped).</summary>
     public static string SearchText(string displayName)
@@ -51,6 +100,17 @@ public static class ContactResolver
         var name = reply.Trim().TrimEnd('.', ',', '!', '?', ' ');
         bool shortName = name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length is >= 1 and <= 4;
         return shortName && CommandParser.Parse(reply) is null && Resolve(name, contacts).Kind != ContactResolution.NotFound ? name : null;
+    }
+
+    /// <summary>
+    /// For words the parser took whole as a contact name ("Julian Class hi from Daxon"): when they are not a contact as spoken but their leading
+    /// words are, returns that name and the message that follows. Null when the words are just a name, or when no leading words match a contact.
+    /// </summary>
+    public static (string Name, string Body)? SplitNameAndMessage(string words, IReadOnlyList<AppEntry> contacts)
+    {
+        if (contacts.Count == 0 || words.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length < 3) return null;
+        if (Resolve(words, contacts).Kind == ContactResolution.Found) return null; // the whole thing really is a saved name
+        return SplitLeading(words, contacts) is { Body: { Length: > 0 } body } split ? (split.Name, body) : null;
     }
 
     /// <summary>

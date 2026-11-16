@@ -29,7 +29,7 @@ public static class WindowCloser
     public const string GroupPrefix = "procs:";
 
     /// <summary>Windows tools whose catalog id is an app-model id, not a process name.</summary>
-    private static readonly Dictionary<string, string> ProcessHints = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly Dictionary<string, string> ProcessHints = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Task Manager"] = "Taskmgr",
     };
@@ -108,6 +108,13 @@ public static class WindowCloser
             if (survivors > 0) break; // refused or stuck: retrying will not change that
         }
         return new(true, ended, survivors, denied > 0);
+    }
+
+    /// <summary>The processes of an app, by id (a Store app's frame is not one of them: it belongs to the frame host).</summary>
+    internal static HashSet<uint> PidsOf(string id)
+    {
+        using var procs = AppProcesses.OfNames(NamesOf(id));
+        return procs.Pids;
     }
 
     /// <summary>Top-level windows of the app (used to bring a running app to the front).</summary>

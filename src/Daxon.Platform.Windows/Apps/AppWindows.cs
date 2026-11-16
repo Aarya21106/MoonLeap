@@ -8,8 +8,14 @@ public static unsafe class AppWindows
     internal static List<HWND> Of(string appId)
     {
         if (StoreWindows.TryParse(appId, out var store)) return [store];
-        return WindowCloser.VisibleWindowsOf(appId);
+        var own = WindowCloser.VisibleWindowsOf(appId);
+        // A Store app's own window is hidden behind the frame the user actually sees: act on the frame.
+        var frames = StoreWindows.FramesOf(PackagesOf(WindowCloser.PidsOf(appId)));
+        return frames.Count == 0 ? own : [.. frames, .. own.Where(w => !frames.Contains(w))];
     }
+
+    private static IEnumerable<string> PackagesOf(IEnumerable<uint> pids) =>
+        pids.Select(pid => RunningApps.PackageOf(ProcessInspector.ImagePath(pid))).OfType<string>().Distinct();
 
     /// <summary>Window handles of a running app, for moving between virtual desktops.</summary>
     public static List<nint> HandlesOf(string appId) => Of(appId).Select(h => (nint)h.Value).ToList();

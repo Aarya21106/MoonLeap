@@ -49,6 +49,56 @@ internal static class StoreWindows
         return found;
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, string> s_userModelIds = new();
+
+    /// <summary>
+    /// The on-screen frames of the Store apps whose package any of these processes run from. A Store app keeps a hidden (cloaked) window of its own,
+    /// or none at all; what the user sees, and what can be focused, minimised or moved, is a frame owned by the frame host. Windows records which app
+    /// a frame shows in its property store, and the process's package folder names the same package, so no title is compared.
+    /// </summary>
+    public static List<HWND> FramesOf(IEnumerable<string> packages)
+    {
+        var wanted = packages.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (wanted.Count == 0) return [];
+        return Enumerate().Where(f => PackageOf(f.Window) is { } package && wanted.Contains(package)).Select(f => f.Window).ToList();
+    }
+
+    /// <summary>"Microsoft.WindowsCalculator" for a frame whose app id is "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".</summary>
+    public static string? PackageOf(HWND frame) => UserModelId(frame) is { } id && id.IndexOf('_') is var cut and > 0 ? id[..cut] : null;
+
+    /// <summary>The Application User Model ID of the app a frame window shows (the same id the app has in the Start menu), or null when Windows does not say.</summary>
+    public static unsafe string? UserModelId(HWND frame)
+    {
+        long key = (long)frame.Value;
+        if (s_userModelIds.TryGetValue(key, out var cached)) return cached;
+
+        var id = Files.ShellInterop.OnShellThread<string>(() =>
+        {
+            var iidPropertyStore = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
+            nint store;
+            if (Files.ShellInterop.SHGetPropertyStoreForWindow((nint)frame.Value, &iidPropertyStore, &store) < 0 || store == 0) return "";
+            try
+            {
+                // PKEY_AppUserModel_ID: {9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}, 5. IPropertyStore::GetValue is slot 5.
+                Span<byte> propertyKey = stackalloc byte[20];
+                new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3").TryWriteBytes(propertyKey);
+                BitConverter.TryWriteBytes(propertyKey[16..], 5u);
+                byte* value = stackalloc byte[24]; // PROPVARIANT
+                new Span<byte>(value, 24).Clear();
+                fixed (byte* pkey = propertyKey)
+                {
+                    if (((delegate* unmanaged[Stdcall]<nint, byte*, byte*, int>)Files.ShellInterop.Slot(store, 5))(store, pkey, value) < 0) return "";
+                }
+                try { return *(ushort*)value == 31 /* VT_LPWSTR */ ? System.Runtime.InteropServices.Marshal.PtrToStringUni(*(nint*)(value + 8)) ?? "" : ""; }
+                finally { Files.ShellInterop.PropVariantClear(value); }
+            }
+            finally { Files.ShellInterop.Release(store); }
+        });
+        if (string.IsNullOrEmpty(id)) return null;
+        s_userModelIds[key] = id;
+        return id;
+    }
+
     public static unsafe List<(HWND Window, string Title)> Enumerate()
     {
         var frameHostPids = new HashSet<uint>();

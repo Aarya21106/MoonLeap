@@ -12,6 +12,13 @@ public sealed class ProcessMap
     private readonly Dictionary<string, SortedSet<string>> _map = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _gate = new();
 
+    /// <summary>Stored as "_v". Version 2 maps are only written by causal learning (see <see cref="AppTracker"/>); older files may hold processes that were attributed by timing alone.</summary>
+    private const int CurrentVersion = 2;
+    private const string VersionKey = "_v";
+
+    /// <summary>True for a map file written before version 2: it may hold wrong attributions and should be passed through <see cref="Migrate"/> once.</summary>
+    public bool IsLegacy { get; private set; }
+
     public static ProcessMap Load()
     {
         var map = new ProcessMap();
@@ -19,7 +26,8 @@ public sealed class ProcessMap
         {
             if (!File.Exists(FilePath)) return map;
             using var doc = JsonDocument.Parse(File.ReadAllText(FilePath));
-            foreach (var app in doc.RootElement.EnumerateObject())
+            map.IsLegacy = !doc.RootElement.TryGetProperty(VersionKey, out _);
+            foreach (var app in doc.RootElement.EnumerateObject().Where(a => a.Value.ValueKind == JsonValueKind.Array))
                 map._map[app.Name] = new SortedSet<string>(
                     app.Value.EnumerateArray().Select(e => e.GetString()!).Where(s => s.Length > 0 && !SharedProcesses.IsShared(s)), StringComparer.OrdinalIgnoreCase);
         }
@@ -44,12 +52,37 @@ public sealed class ProcessMap
         }
     }
 
+    /// <summary>
+    /// One-time clean-up of a legacy map: drops every process for which <paramref name="misattributed"/> says it belongs to some other app,
+    /// then stamps the file so it never runs again. Dropped processes are simply learned again, correctly, the next time the app is launched.
+    /// </summary>
+    public IReadOnlyList<(string App, string Process)> Migrate(Func<string, string, bool> misattributed)
+    {
+        lock (_gate)
+        {
+            var removed = new List<(string, string)>();
+            foreach (var (app, set) in _map.ToList())
+            {
+                foreach (var process in set.Where(p => misattributed(app, p)).ToList())
+                {
+                    set.Remove(process);
+                    removed.Add((app, process));
+                }
+                if (set.Count == 0) _map.Remove(app);
+            }
+            IsLegacy = false;
+            Save();
+            return removed;
+        }
+    }
+
     private void Save()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         using var stream = File.Create(FilePath);
         using var w = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
         w.WriteStartObject();
+        if (!IsLegacy) w.WriteNumber(VersionKey, CurrentVersion); // an unmigrated file must stay recognisable as legacy
         foreach (var (app, set) in _map.OrderBy(x => x.Key))
         {
             w.WriteStartArray(app);

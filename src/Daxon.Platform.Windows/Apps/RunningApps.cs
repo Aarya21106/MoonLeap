@@ -95,10 +95,50 @@ public static class RunningApps
 
         apps.AddRange(byName.Values);
         foreach (var (window, title) in StoreWindows.Enumerate())
-            apps.Add(new AppEntry(title, StoreWindows.IdFor(window), []));
+            apps.Add(new AppEntry(StoreAppName(window, title, packageToApp), StoreWindows.IdFor(window), []));
         if (ExplorerWindows.Enumerate().Count > 0)
             apps.Add(new AppEntry("File Explorer", ExplorerWindows.Id, ["explorer", "files", "file manager"]));
         return MergeSameName(apps);
+    }
+
+    /// <summary>
+    /// The running entry that is this app. Matched by name first; failing that, a running process that lives in the app's own install folder
+    /// counts too, because the program a launcher starts is often not the one that owns the window ("Daxon" starts the tray host, "Daxon Settings" shows the window).
+    /// </summary>
+    public static AppEntry? Find(IReadOnlyList<AppEntry> running, AppEntry app)
+    {
+        var named = running.FirstOrDefault(r => r.DisplayName.Equals(app.DisplayName, StringComparison.OrdinalIgnoreCase));
+        if (named is not null || AppLauncher.DirectExecutable(app) is not { } exe || Path.GetDirectoryName(exe) is not { } folder || IsSharedFolder(folder))
+            return named;
+
+        foreach (var entry in running)
+        {
+            if (entry.Id.StartsWith("uwp:", StringComparison.Ordinal) || entry.Id == ExplorerWindows.Id) continue;
+            var names = entry.Id.StartsWith(WindowCloser.GroupPrefix, StringComparison.Ordinal) ? entry.Id[WindowCloser.GroupPrefix.Length..].Split('|') : [entry.Id];
+            foreach (var name in names)
+                foreach (var p in Process.GetProcessesByName(name))
+                    using (p)
+                        if (ProcessInspector.ImagePath((uint)p.Id) is { } image && string.Equals(Path.GetDirectoryName(image), folder, StringComparison.OrdinalIgnoreCase))
+                            return entry;
+        }
+        return null;
+    }
+
+    /// <summary>Folders many unrelated programs live in: sharing one says nothing about being the same app.</summary>
+    private static bool IsSharedFolder(string folder)
+    {
+        folder = Path.TrimEndingDirectorySeparator(folder);
+        foreach (var special in new[]
+        {
+            Environment.SpecialFolder.Windows, Environment.SpecialFolder.System, Environment.SpecialFolder.SystemX86, Environment.SpecialFolder.ProgramFiles,
+            Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.UserProfile, Environment.SpecialFolder.LocalApplicationData,
+            Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.CommonApplicationData, Environment.SpecialFolder.Desktop,
+        })
+        {
+            var path = Environment.GetFolderPath(special);
+            if (path.Length > 0 && string.Equals(Path.TrimEndingDirectorySeparator(path), folder, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return folder.Length <= 3 || folder.EndsWith("\\Programs", StringComparison.OrdinalIgnoreCase);
     }
 
     private static AppEntry? ByNamePrefix(string processName, List<(string Key, AppEntry App)> prefixes)
@@ -140,15 +180,28 @@ public static class RunningApps
         string? path = null;
         try { path = p.MainModule?.FileName; } catch (Exception) { /* elevated or protected process */ }
 
+        if (PackageOf(path) is { } package && packageToApp.TryGetValue(package, out var packaged)) return packaged;
+        return aliasToApp.GetValueOrDefault(p.ProcessName);
+    }
+
+    /// <summary>"5319275A.WhatsAppDesktop" for a program inside ...\WindowsApps\5319275A.WhatsAppDesktop_2.2644.101.0_x64__cv1g1gvanyjgm\, else null.</summary>
+    internal static string? PackageOf(string? path)
+    {
         const string marker = "\\WindowsApps\\";
         int at = path?.IndexOf(marker, StringComparison.OrdinalIgnoreCase) ?? -1;
-        if (at >= 0)
-        {
-            var folder = path![(at + marker.Length)..].Split('\\')[0]; // "5319275A.WhatsAppDesktop_2.2644.101.0_x64__cv1g1gvanyjgm"
-            int underscore = folder.IndexOf('_');
-            if (underscore > 0 && packageToApp.TryGetValue(folder[..underscore], out var packaged)) return packaged;
-        }
-        return aliasToApp.GetValueOrDefault(p.ProcessName);
+        if (at < 0) return null;
+        var folder = path![(at + marker.Length)..].Split('\\')[0];
+        int underscore = folder.IndexOf('_');
+        return underscore > 0 ? folder[..underscore] : null;
+    }
+
+    /// <summary>
+    /// A Store window's title changes with its content ("Untitled - Notepad"), so the app is named by the package behind the window when that is known,
+    /// the same name the app has in the catalog. The title is only the fallback.
+    /// </summary>
+    private static string StoreAppName(global::Windows.Win32.Foundation.HWND frame, string title, Dictionary<string, AppEntry> packageToApp)
+    {
+        return StoreWindows.PackageOf(frame) is { } package && packageToApp.TryGetValue(package, out var app) ? app.DisplayName : title;
     }
 
     private static string Describe(Process p)

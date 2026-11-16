@@ -109,3 +109,6 @@ UIA_CONTROLTYPE_ID
 TreeScope
 IUIAutomationElementArray
 SysFreeString
+AttachThreadInput
+BringWindowToTop
+GetAncestor

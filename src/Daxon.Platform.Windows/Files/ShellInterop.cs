@@ -24,6 +24,8 @@ internal static unsafe class ShellInterop
     [DllImport("shell32.dll")] public static extern int SHParseDisplayName(char* name, nint bindContext, nint* pidl, uint attributesIn, uint* attributesOut);
     [DllImport("shell32.dll")] public static extern int SHOpenFolderAndSelectItems(nint pidlFolder, uint count, nint* items, uint flags);
     [DllImport("oleaut32.dll")] public static extern void SysFreeString(nint bstr);
+    [DllImport("shell32.dll")] public static extern int SHGetPropertyStoreForWindow(nint window, Guid* iid, nint* store);
+    [DllImport("ole32.dll")] public static extern int PropVariantClear(byte* value);
 
     [DllImport("user32.dll", SetLastError = true)] public static extern int OpenClipboard(nint owner);
     [DllImport("user32.dll")] public static extern int EmptyClipboard();

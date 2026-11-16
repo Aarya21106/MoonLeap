@@ -103,6 +103,13 @@ else
     await catalog.RefreshAsync();
     Console.WriteLine($"Indexed {catalog.Apps.Count} apps in {loadTimer.ElapsedMilliseconds} ms (cached for next time).");
 }
+// Older versions attributed processes to apps by timing alone, so a window the user opened during a launch could end up
+// recorded against the wrong app. Drop what other apps own once; the right processes are learned again on the next launch.
+if (processMap.IsLegacy)
+{
+    var wrong = processMap.Migrate((app, process) => AppTracker.OwnedByOthers(new AppEntry(app, app), catalog.Apps).Contains(process));
+    foreach (var (app, process) in wrong) Console.WriteLine($"  (process map: {process} is not part of {app}; removed)");
+}
 IReadOnlyList<AppEntry> Running() => RunningApps.Snapshot(processMap, catalog.Apps);
 IReadOnlyList<AppEntry> RunningAll() => RunningApps.Snapshot(processMap, catalog.Apps, includeBackground: true);
 
@@ -472,17 +479,28 @@ async Task ExecuteAsync(CommandVerb verb, IReadOnlyList<AppEntry> apps, CommandV
             {
                 notch.Show(NotchKind.Working, "Opening", app.DisplayName);
                 // Already open? Bring it to the front instead of starting a second copy.
-                var alreadyOpen = Running().FirstOrDefault(r => r.DisplayName.Equals(app.DisplayName, StringComparison.OrdinalIgnoreCase));
-                if (alreadyOpen is not null && WindowFocuser.Focus(alreadyOpen))
+                var alreadyOpen = RunningOf(app);
+                if (alreadyOpen is not null)
                 {
-                    Console.WriteLine($"  {app.DisplayName} is already open; brought it to the front");
-                    notch.Show(NotchKind.Success, "Switched to", app.DisplayName);
-                    if (then is { } already) await ChangeWindowAsync(alreadyOpen, already);
-                    break;
+                    var focus = await Task.Run(() => WindowFocuser.Focus(alreadyOpen));
+                    if (focus == FocusResult.Done)
+                    {
+                        Console.WriteLine($"  {app.DisplayName} is already open; brought it to the front");
+                        notch.Show(NotchKind.Success, "Switched to", app.DisplayName);
+                        if (then is { } already) await ChangeWindowAsync(alreadyOpen, already);
+                        break;
+                    }
+                    if (focus == FocusResult.Blocked)
+                    {
+                        // It is open: starting another copy would not help. Say so instead of claiming it is in front.
+                        Console.WriteLine($"  {app.DisplayName} is open, but Windows would not bring it to the front");
+                        notch.Show(NotchKind.Warning, "Couldn't switch", $"{app.DisplayName} is open · click it in the taskbar");
+                        break;
+                    }
                 }
 
-                var tracker = AppTracker.Begin(app);
-                AppLauncher.Launch(app);
+                var tracker = AppTracker.Begin(app, catalog.Apps);
+                tracker.Launched(AppLauncher.Launch(app));
 
                 // Report success only once a window really appears.
                 bool shown = false;
@@ -490,7 +508,7 @@ async Task ExecuteAsync(CommandVerb verb, IReadOnlyList<AppEntry> apps, CommandV
                 for (int i = 0; i < 12 && !shown && !OthersWaiting(); i++)
                 {
                     await Task.Delay(500);
-                    shown = Running().Any(r => r.DisplayName.Equals(app.DisplayName, StringComparison.OrdinalIgnoreCase));
+                    shown = RunningOf(app) is not null;
                 }
                 if (shown)
                 {
@@ -579,7 +597,7 @@ async Task ExecuteAsync(CommandVerb verb, IReadOnlyList<AppEntry> apps, CommandV
     }
 }
 
-AppEntry? RunningOf(AppEntry app) => Running().FirstOrDefault(r => r.DisplayName.Equals(app.DisplayName, StringComparison.OrdinalIgnoreCase));
+AppEntry? RunningOf(AppEntry app) => RunningApps.Find(Running(), app);
 
 async Task ChangeWindowAsync(AppEntry app, CommandVerb verb)
 {
@@ -711,8 +729,8 @@ async Task HandleDesktopAsync(DesktopIntent intent)
         if (windows.Count == 0)
         {
             notch.Show(NotchKind.Working, "Opening", name);
-            var tracker = AppTracker.Begin(app);
-            AppLauncher.Launch(app);
+            var tracker = AppTracker.Begin(app, catalog.Apps);
+            tracker.Launched(AppLauncher.Launch(app));
             // Nothing launches straight onto a desktop: wait for the window, then move it.
             for (int i = 0; i < 40 && windows.Count == 0 && !OthersWaiting(); i++)
             {

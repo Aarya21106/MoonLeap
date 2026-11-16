@@ -576,7 +576,7 @@
                                                         </Expander.HeaderTemplate>
                                                         <Grid MaxWidth="680" HorizontalAlignment="Left">
                                                             <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="56" />
+                                                                <ColumnDefinition Width="64" />
                                                                 <ColumnDefinition Width="*" />
                                                             </Grid.ColumnDefinitions>
                                                             <Grid.RowDefinitions>
@@ -584,12 +584,13 @@
                                                                 <RowDefinition Height="Auto" />
                                                                 <RowDefinition Height="Auto" />
                                                             </Grid.RowDefinitions>
-                                                            <TextBlock Grid.ColumnSpan="2" Text="{Binding Description}" TextWrapping="Wrap" LineHeight="19" Margin="0,0,0,10" Foreground="{DynamicResource Brush.TextSecondary}" />
-                                                            <TextBlock Grid.Row="1" Text="Say" FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" />
-                                                            <ItemsControl Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Examples}" Style="{StaticResource PhraseList}" />
-                                                            <TextBlock Grid.Row="2" Text="Or use" FontSize="12" Margin="0,5,0,0" Foreground="{DynamicResource Brush.TextMuted}"
+                                                            <TextBlock Grid.ColumnSpan="2" Text="{Binding Description}" TextWrapping="Wrap" FontSize="13" LineHeight="20" Margin="0,0,0,12" Foreground="{DynamicResource Brush.Text}" />
+                                                            <TextBlock Grid.Row="1" Text="SAY" Style="{StaticResource Text.DetailLabel}" Margin="0,3,0,0" />
+                                                            <ItemsControl Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Examples}" Style="{StaticResource SayList}" />
+                                                            <TextBlock Grid.Row="2" Text="ALSO" Style="{StaticResource Text.DetailLabel}" Margin="0,6,0,0"
                                                                        Visibility="{Binding HasAlso, Converter={StaticResource BoolToVisibility}}" />
-                                                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding AlsoSay}" Style="{StaticResource Text.Phrase}" TextWrapping="Wrap" Margin="0,5,0,0"
+                                                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding AlsoSay}" Style="{StaticResource Text.Phrase}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                                                       Foreground="{DynamicResource Brush.TextSecondary}"
                                                                        Visibility="{Binding HasAlso, Converter={StaticResource BoolToVisibility}}" />
                                                         </Grid>
                                                     </Expander>

@@ -39,16 +39,18 @@ Opening an app, closing a pile of browser windows or starting a WhatsApp message
 
 **Windows 10 (version 2004) or later · x64.** The speech model is not bundled because it is large; you install the one you want from Settings.
 
-1. Download `Daxon-<version>-win-x64.zip` from [the latest release](https://github.com/Cosmos-0118/Daxon/releases/latest) and extract the whole archive into a folder.
-2. Install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). The settings app needs it; the tray host does not.
-3. Run `Daxon.TrayHost.exe` and hold **Ctrl+Win**. With no model yet, Daxon opens **Settings → Speech**: press **Install** next to a model (about 100 to 480 MB), wait for the download, then hold Ctrl+Win, speak and release.
+1. Download `Daxon-<version>-setup.exe` from [the latest release](https://github.com/Cosmos-0118/Daxon/releases/latest) and run it. It installs for your account only (no administrator rights), adds Daxon to the Start menu, and can start Daxon when you sign in. Nothing else is needed: the settings app carries its own .NET runtime.
+2. At the end of setup, Daxon Settings opens on a first install. In **Settings → Speech**, press **Install** next to a model (about 100 to 480 MB) and wait for the download.
+3. Hold **Ctrl+Win**, speak and release.
+
+Prefer not to install? `Daxon-<version>-win-x64.zip` holds the same files: extract the whole archive into a folder and run `Daxon.TrayHost.exe`. Uninstall Daxon from **Settings → Apps**; it asks whether to keep your settings and speech models.
 
 You can uninstall a model from the same page at any time. [`docs/models.md`](docs/models.md) lists the models and how they compare.
 
-Each release also carries `SHA256SUMS.txt` and a build attestation that records which workflow run produced the files. [Security → Verifying a download](SECURITY.md#verifying-a-download) shows how to check it.
+Each release also carries `SHA256SUMS.txt`. Once the repository is public, it also carries a build attestation that records which workflow run produced the files; GitHub does not store attestations for private personal repositories. [Security → Verifying a download](SECURITY.md#verifying-a-download) shows how to check it.
 
 > [!NOTE]
-> There is no installer yet, and the app is unsigned, so Windows SmartScreen may warn on first run.
+> The installer and the app are unsigned, so Windows SmartScreen may warn when you run them (**More info → Run anyway**).
 
 ## What it can do
 
@@ -165,4 +167,4 @@ Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIB
 
 ## License
 
-Not decided yet, so no license is granted for now. Third-party speech models keep their own licenses; see [`docs/models.md`](docs/models.md).
+Not decided yet. Until it is, testing builds are covered only by the interim pre-release terms in [`installer/EULA.txt`](installer/EULA.txt), which the installer asks you to accept, and which are for invited developers and testers. Third-party speech models keep their own licenses; see [`docs/models.md`](docs/models.md).

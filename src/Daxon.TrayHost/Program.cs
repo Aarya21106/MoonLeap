@@ -19,6 +19,7 @@ using Daxon.Speech;
 // Usage: Daxon.TrayHost                      push-to-talk (Ctrl+Win)
 //        Daxon.TrayHost --say "open chrome"  run a typed command; add --dry to only show what would happen
 //        Daxon.TrayHost --import-contacts contacts.vcf [--country 91]  add phone contacts for WhatsApp
+ParentConsole.Attach(); // before any Console.WriteLine: the host has no console window of its own
 var dry = args.Contains("--dry");
 if (await ElevatedHelper.RunIfHelperAsync(args) is { } helperExit) { Environment.Exit(helperExit); return; } // the one-shot administrator copy
 if (args.Contains("--explorer")) // what File Explorer reports for the folder in front and the selection (read only)
@@ -42,6 +43,21 @@ if (importIndex >= 0)
 }
 var sayIndex = Array.IndexOf(args, "--say");
 string? typed = sayIndex >= 0 && sayIndex + 1 < args.Length ? args[sayIndex + 1] : null;
+
+// One push-to-talk host per user: a second copy would install a second Ctrl+Win hook. Starting Daxon again (the Start menu
+// shortcut, a sign-in launch) opens the settings window instead. Typed commands (--say) and the other flags skip this.
+Mutex? singleInstance = null;
+if (typed is null)
+{
+    singleInstance = new Mutex(true, @"Local\Daxon.TrayHost.SingleInstance", out var firstInstance);
+    if (!firstInstance)
+    {
+        singleInstance.Dispose();
+        SettingsApp.Open();
+        return;
+    }
+}
+using var singleInstanceLease = singleInstance; // held until the host exits
 
 // Settings live in %APPDATA%\Daxon\settings.json (edited by Daxon.Settings.exe) and are re-read whenever the file changes.
 using var settingsStore = SettingsStore.OpenAndWatch();
@@ -869,7 +885,9 @@ async Task CloseAsAdministratorAsync(string name, params string[] helperArgs)
 /// <summary>Asks a yes/no question. Answer by voice ("yes", "no"), or press Y / N (Esc = no). No answer in 20 s counts as no.</summary>
 async Task<bool> AskAsync(string question, bool sticky = false, bool correctable = false)
 {
-    if (typed is not null || Console.IsInputRedirected)
+    // Decided by mode, not by console state: the installed host is a Windows program with no console, so its input counts as
+    // "redirected", yet push-to-talk questions are answered by voice or the Y / N hook below.
+    if (typed is not null)
     {
         if (Console.IsInputRedirected) { Console.WriteLine($"  ? {question} (no console, assuming no)"); return false; }
         Console.Write($"  ? {question} [y/n] ");

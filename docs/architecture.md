@@ -41,7 +41,7 @@ Dependencies point one way: `TrayHost` → `Speech` / `Platform.Windows` → `Co
 - **Speech.** Fully local. The model loads on the first press (overlapping with speech) and unloads after an idle time, so the idle process is small. The host picks the model folder each time it loads, so a model installed or chosen in Settings needs no restart, and the host starts fine with no model. Audio over 10 s is decoded in pieces cut at pauses to bound memory.
 - **Understanding.** Rules, not an LLM: a normalizer, an intent parser for search and WhatsApp, a command parser for app verbs, and a phonetic and usage-aware matcher that copes with misheard app names. Brand words are handled in the matcher, not the recognizer.
 - **Safety.** Destructive actions (force close, sending a message) ask first, and a third key or an unclear match never guesses.
-- **Native AOT.** The host publishes to a few MB with no runtime to install. The settings app is WPF and framework-dependent.
+- **Native AOT.** The host publishes to a few MB with no runtime to install. The settings app is WPF, which Native AOT cannot compile, so it ships self-contained (its own .NET runtime) instead; the always-on host stays small and the settings app needs nothing installed either. The installer (`installer/Daxon.iss`, Inno Setup, per user) puts both in `%LOCALAPPDATA%\Programs\Daxon`.
 
 ## Data on the user's machine
 
@@ -61,6 +61,6 @@ None of it is uploaded.
 | --- | --- | --- |
 | [`ci.yml`](../.github/workflows/ci.yml) | Pull requests and pushes to `main` | A plan job skips code jobs for documentation-only changes; otherwise builds the solution, runs the tests and does a Native AOT publish. Require the **CI result** check. |
 | [`codeql.yml`](../.github/workflows/codeql.yml) | Pull requests, pushes to `main`, weekly | C# security analysis. |
-| [`release.yml`](../.github/workflows/release.yml) | Tag `vX.Y.Z` | Tests, publishes the host and settings app, zips, writes `SHA256SUMS.txt`, attests the build and attaches it to the GitHub release. |
+| [`release.yml`](../.github/workflows/release.yml) | Tag `vX.Y.Z` | Tests, publishes the host and settings app and builds the installer (`installer/build.ps1`), zips, writes `SHA256SUMS.txt`, attests the build (public repository only) and attaches it to the GitHub release. |
 
 Actions are pinned to commit SHAs and updated weekly by Dependabot.

@@ -90,4 +90,4 @@ CI builds the solution, runs the tests and does a Native AOT publish. The **CI r
 
 ## Releases
 
-Releases are cut by the maintainer: update `CHANGELOG.md`, then push a tag such as `v0.1.0`. The [release workflow](.github/workflows/release.yml) tests, publishes, zips, checksums and attests the build, and attaches it to the GitHub release.
+Releases are cut by the maintainer: update `CHANGELOG.md`, then push a tag such as `v0.1.0`. The [release workflow](.github/workflows/release.yml) tests, publishes, builds the installer, zips, checksums and attests the build, and attaches it to the GitHub release.

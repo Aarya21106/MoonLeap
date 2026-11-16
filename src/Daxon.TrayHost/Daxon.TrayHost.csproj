@@ -1,6 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- A console program while developing, so `dotnet run` and the y/n prompts of typed commands keep their console. The release
+         sets the DaxonGuiHost property to true for a Windows program instead: no console window at sign-in or from the Start menu
+         (see ParentConsole.cs and installer/build.ps1). -->
     <OutputType>Exe</OutputType>
+    <OutputType Condition="'$(DaxonGuiHost)' == 'true'">WinExe</OutputType>
+    <ApplicationIcon>..\Daxon.Settings\Assets\Daxon.ico</ApplicationIcon>
     <TargetFramework>net10.0-windows</TargetFramework>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>

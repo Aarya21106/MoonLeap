@@ -102,24 +102,17 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - name: Publish the tray host (Native AOT)
-        # Native AOT publishing is where trimming and AOT warnings show up, so a change that breaks it fails here and not at release time.
-        run: dotnet publish src/Daxon.TrayHost/Daxon.TrayHost.csproj -c Release -r win-x64 -o artifacts/publish/host
-      - name: Publish the settings app
-        run: dotnet publish src/Daxon.Settings/Daxon.Settings.csproj -c Release -r win-x64 --self-contained false -o artifacts/publish/settings
-      - name: Check the package
+      - name: Publish and build the installer
+        # The same packaging as a release (Native AOT host, self-contained settings app, installer), so a change that breaks it fails
+        # here and not at release time. Native AOT publishing is also where trimming and AOT warnings show up.
         shell: pwsh
-        run: |
-          foreach ($path in 'host/Daxon.TrayHost.exe', 'settings/Daxon.Settings.exe') {
-            if (-not (Test-Path (Join-Path artifacts/publish $path))) { throw "Missing from the publish output: $path" }
-          }
-          $size = (Get-Item artifacts/publish/host/Daxon.TrayHost.exe).Length
-          Write-Host ("Daxon.TrayHost.exe: {0:N1} MB" -f ($size / 1MB))
+        run: ./installer/build.ps1 -Version 0.0.0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Daxon-publish-test
-          path: artifacts/publish
-          retention-days: 3
+          # The installer, to try on a Windows PC before tagging a release.
+          name: Daxon-setup-test
+          path: artifacts/Daxon-0.0.0-setup.exe
+          retention-days: 7
 
   # The one job to require. It passes when every job that was needed passed, and when a job was skipped because nothing it covers changed.
   result:

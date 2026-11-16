@@ -1,0 +1,77 @@
+DAXON PRE-RELEASE TESTING LICENSE AGREEMENT
+
+Interim terms for testing builds. Last updated 16 November 2026.
+
+Daxon has no final license yet. These interim terms apply to this testing build until a final license is published. A later build may come with different terms, and those terms will then apply to that build.
+
+Please read this agreement before installing. If you click "I accept" or install or use the software, you agree to these terms. If you do not agree, click "I do not accept" and do not install the software.
+
+1. WHO THIS AGREEMENT IS WITH
+
+This agreement is between you and the owner of the Daxon project (the "Licensor"). "Software" means this Daxon testing build: the installer, the Daxon tray program, the Daxon Settings program, the files installed with them, and any updates or documentation the Licensor gives you for this build.
+
+2. WHO MAY USE THE SOFTWARE
+
+The Software is pre-release and is being tested privately. You may install and use it only if the Licensor invited you to its development or testing, as a developer, contributor or tester, and only while that invitation stands.
+
+3. WHAT YOU MAY DO
+
+While this agreement is in force, the Licensor grants you a personal, non-exclusive, non-transferable, revocable license to:
+  (a) install and use the Software on computers you own or control; and
+  (b) only to evaluate, test, debug and develop Daxon.
+
+4. WHAT YOU MAY NOT DO
+
+Unless the Licensor agrees in writing, you may not:
+  (a) share, publish, sell, rent, lend or otherwise give the Software, or any copy or installer of it, to anyone the Licensor has not invited;
+  (b) use the Software in production, commercially, or to provide a service to other people;
+  (c) remove or change any notice in the Software about who owns it or what license applies to it; or
+  (d) use the Software in a way that breaks any law, or to send messages or take actions on another person's computer or accounts without their permission.
+
+The rights you have to the source code come from your access to the Daxon repository and the terms of that access. This agreement does not widen them.
+
+5. CONFIDENTIALITY
+
+The Software, its features, its performance and anything you learn while testing it that has not been made public are confidential. Do not disclose them to anyone outside the Daxon development and testing group without the Licensor's written permission. This duty does not apply to information that becomes public through no fault of yours.
+
+6. PRE-RELEASE SOFTWARE
+
+The Software is unfinished and is still being tested. It may contain bugs or errors, and it may stop working, lose data or behave in unexpected ways. Daxon acts on your computer when it hears a command: it opens and closes programs, works with files and windows, and can start messages. Keep backups of anything important, and check what Daxon is about to do before you confirm it. The Licensor does not have to release a final version, keep this version working, or provide support or updates.
+
+7. FEEDBACK
+
+If you give the Licensor bug reports, suggestions or other feedback, the Licensor may use it for any purpose and without paying you. Feedback does not include code you contribute to the repository. Code contributions are covered by the repository's contribution terms.
+
+8. PRIVACY
+
+Speech recognition runs on your computer. The Software does not upload your audio, transcripts, contacts or list of programs. If you download a speech model in Daxon Settings, your computer connects to the third-party site that hosts the model. That site's own terms and privacy practices apply to the download.
+
+9. THIRD-PARTY COMPONENTS
+
+The Software includes, or can download, third-party components such as the sherpa-onnx speech library and NVIDIA Parakeet speech models. Those components keep their own licenses (for example Apache-2.0 and CC BY 4.0, as listed in docs/models.md). Those licenses govern your use of the components, and nothing in this agreement limits rights they give you. NVIDIA and the other third parties do not endorse Daxon.
+
+10. OWNERSHIP
+
+The Licensor and its licensors own the Software and keep all rights in it, including all copies, that this agreement does not expressly grant to you. The Software is licensed to you, not sold.
+
+11. NO WARRANTY
+
+THE SOFTWARE IS PROVIDED "AS IS" AND "AS AVAILABLE", WITH ALL FAULTS AND WITHOUT WARRANTY OF ANY KIND. TO THE FULLEST EXTENT THE LAW ALLOWS, THE LICENSOR DISCLAIMS ALL WARRANTIES, WHETHER EXPRESS, IMPLIED OR STATUTORY, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. THE LICENSOR DOES NOT WARRANT THAT THE SOFTWARE WILL BE UNINTERRUPTED, ERROR-FREE OR SECURE, OR THAT IT WILL RECOGNISE SPEECH OR CARRY OUT COMMANDS CORRECTLY.
+
+12. LIMITATION OF LIABILITY
+
+TO THE FULLEST EXTENT THE LAW ALLOWS, THE LICENSOR IS NOT LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL OR PUNITIVE DAMAGES. THIS INCLUDES LOST DATA, LOST PROFITS, BUSINESS INTERRUPTION, AND MESSAGES OR ACTIONS SENT OR TAKEN BY THE SOFTWARE. THE LICENSOR'S TOTAL LIABILITY ARISING OUT OF THIS AGREEMENT OR THE SOFTWARE IS LIMITED TO THE AMOUNT YOU PAID FOR THE SOFTWARE, WHICH FOR THIS TESTING BUILD IS ZERO. SOME JURISDICTIONS DO NOT ALLOW SOME OF THESE LIMITATIONS, SO THEY APPLY TO YOU ONLY AS FAR AS THE LAW OF YOUR JURISDICTION PERMITS.
+
+13. TERM AND TERMINATION
+
+This agreement lasts until it ends. It ends automatically when any of these happens:
+  (a) you break any of its terms;
+  (b) your invitation to develop or test Daxon ends;
+  (c) the Licensor tells you that this build's testing period is over; or
+  (d) you accept a later license for the Software that replaces it.
+
+When this agreement ends, stop using the Software and uninstall it. Sections 5, 7, 10, 11, 12 and 14 stay in force after it ends.
+
+14. GENERAL
+
+This is the whole agreement between you and the Licensor about this testing build. If a court finds any part of it unenforceable, the rest stays in force. If the Licensor does not enforce a term, the Licensor has not given up the right to enforce it later. You may not transfer this agreement. Questions about these terms go to the Licensor through the Daxon repository.

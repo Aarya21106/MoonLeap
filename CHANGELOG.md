@@ -22,6 +22,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Install and uninstall speech models from Settings → Speech: checksum-verified download with progress and cancel, kept in `%LOCALAPPDATA%\Daxon\models`. With no model installed, Daxon says so in the notch and opens that page. A newly installed or chosen model is used without restarting.
 - Learning from use: remembers confirmed aliases and prefers apps you open often when a name is misheard.
 - Continuous integration (build, tests, Native AOT publish), CodeQL, and a tag-triggered release workflow.
+- An installer, `Daxon-<version>-setup.exe`, built with Inno Setup. It installs for the current user without administrator rights, shows the interim pre-release license (`installer/EULA.txt`), adds Start menu shortcuts, and can start Daxon at sign-in. Uninstalling asks whether to keep your settings and speech models. The ZIP stays available as a portable download.
+- Starting Daxon while it is already running opens Settings instead of a second copy.
+
+### Changed
+
+- The settings app ships self-contained, so the .NET 10 Desktop Runtime no longer has to be installed.
+- The released tray host is a Windows program, so starting it opens no console window. Run from a terminal, it still prints there.
+- CodeQL keeps its results as a SARIF artifact, and releases skip the build attestation, while the repository is private.
 
 ### Fixed
 

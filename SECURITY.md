@@ -39,12 +39,14 @@ You can expect an acknowledgement within a few days. The report is confirmed or 
 
 ## Verifying a download
 
-Each release carries `SHA256SUMS.txt` and a build attestation that records which workflow run produced the files:
+Each release carries `SHA256SUMS.txt`, which covers both the installer and the ZIP. Once the repository is public, each release also carries a build attestation that records which workflow run produced the files. GitHub does not store attestations for private personal repositories, so releases made while it is private have none.
 
 ```powershell
-(Get-FileHash .\Daxon-<version>-win-x64.zip -Algorithm SHA256).Hash.ToLower()   # compare with SHA256SUMS.txt
-gh attestation verify .\Daxon-<version>-win-x64.zip --repo Cosmos-0118/Daxon
+(Get-FileHash .\Daxon-<version>-setup.exe -Algorithm SHA256).Hash.ToLower()     # compare with SHA256SUMS.txt
+gh attestation verify .\Daxon-<version>-setup.exe --repo Cosmos-0118/Daxon      # public releases only
 ```
+
+The same commands work for `Daxon-<version>-win-x64.zip`.
 
 ## Hardening notes
 

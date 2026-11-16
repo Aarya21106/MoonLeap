@@ -65,41 +65,31 @@ jobs:
           path: artifacts/TestResults
           if-no-files-found: ignore
           retention-days: 30
-      - name: Publish the tray host (Native AOT)
+      - name: Publish and build the installer
+        # Both programs into artifacts/package (the settings app self-contained), then artifacts/Daxon-<version>-setup.exe from it.
         shell: pwsh
-        run: |
-          dotnet publish src/Daxon.TrayHost/Daxon.TrayHost.csproj -c Release -r win-x64 "-p:Version=$env:VERSION" -o artifacts/package
-          if ($LASTEXITCODE -ne 0) { throw "Publishing the tray host failed." }
-      - name: Publish the settings app
-        # Framework-dependent, into the same folder: the host looks for Daxon.Settings.exe next to itself.
-        shell: pwsh
-        run: |
-          dotnet publish src/Daxon.Settings/Daxon.Settings.csproj -c Release -r win-x64 --self-contained false "-p:Version=$env:VERSION" -o artifacts/package
-          if ($LASTEXITCODE -ne 0) { throw "Publishing the settings app failed." }
-      - name: Check the package
-        shell: pwsh
-        run: |
-          foreach ($path in 'Daxon.TrayHost.exe', 'Daxon.Settings.exe') {
-            if (-not (Test-Path (Join-Path artifacts/package $path))) { throw "Missing from the package: $path" }
-          }
-          Copy-Item README.md, docs/models.md -Destination artifacts/package
+        run: ./installer/build.ps1 -Version $env:VERSION
       - name: Zip
+        # The same files as the installer, for anyone who would rather unpack Daxon than install it.
         shell: pwsh
         run: Compress-Archive -Path artifacts/package/* -DestinationPath "artifacts/Daxon-$env:VERSION-win-x64.zip"
       - name: Write checksums
         # sha256sum format: lower-case hash, two spaces, file name; one line per file, LF line endings.
         shell: pwsh
         run: |
-          $files = "artifacts/Daxon-$env:VERSION-win-x64.zip"
+          $files = "artifacts/Daxon-$env:VERSION-setup.exe", "artifacts/Daxon-$env:VERSION-win-x64.zip"
           $lines = foreach ($file in $files) { '{0}  {1}' -f (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path $file -Leaf) }
           [IO.File]::WriteAllText((Join-Path (Get-Location) 'artifacts/SHA256SUMS.txt'), (($lines -join "`n") + "`n"))
           Get-Content artifacts/SHA256SUMS.txt
       - name: Attest the build provenance
         # Records which workflow run, commit and runner made these files. Anyone can check a download with
         #   gh attestation verify Daxon-<version>-win-x64.zip --repo Cosmos-0118/Daxon
+        # GitHub only stores attestations for public user-owned repositories, so the step is skipped while this one is private.
+        if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
+            artifacts/Daxon-*-setup.exe
             artifacts/Daxon-*-win-x64.zip
             artifacts/SHA256SUMS.txt
       - name: Attach to the GitHub release
@@ -107,7 +97,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $files = "artifacts/Daxon-$env:VERSION-win-x64.zip", "artifacts/SHA256SUMS.txt"
+          $files = "artifacts/Daxon-$env:VERSION-setup.exe", "artifacts/Daxon-$env:VERSION-win-x64.zip", "artifacts/SHA256SUMS.txt"
           # A release written by hand keeps its title and notes; only the files are added or replaced. --clobber lets a re-run for the
           # same tag replace the files; the attestation above records which run made the copy that is live.
           $exists = $false

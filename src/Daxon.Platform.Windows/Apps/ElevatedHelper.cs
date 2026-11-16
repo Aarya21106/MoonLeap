@@ -13,6 +13,7 @@ public static class ElevatedHelper
 {
     public const string CloseWindowFlag = "--elevated-close-window";
     public const string CloseAppFlag = "--elevated-close-app";
+    public const string ForceKillFlag = "--elevated-force-kill";
     private const int ErrorCancelled = 1223; // the user declined the UAC prompt
 
     /// <summary>Runs the elevated copy's work if the command line asks for it. Returns the exit code, or null when this is a normal start.</summary>
@@ -29,6 +30,12 @@ public static class ElevatedHelper
         {
             var r = await WindowCloser.CloseAsync(args[i + 1], TimeSpan.FromSeconds(2.5), args[i + 2]);
             return r.NotFound ? 2 : r.AccessDenied ? 3 : r.WindowsLeft > 0 ? 1 : 0;
+        }
+        i = Array.IndexOf(args, ForceKillFlag);
+        if (i >= 0 && i + 1 < args.Length)
+        {
+            var k = WindowCloser.ForceKill(args[i + 1]);
+            return !k.Supported || k.Ended + k.Survivors == 0 ? 2 : k.Survivors > 0 ? 1 : 0;
         }
         return null;
     }

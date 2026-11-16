@@ -32,6 +32,23 @@ internal static class StoreWindows
         return cloaked == 0;
     }
 
+    /// <summary>The process that actually runs the app behind a frame window (its CoreWindow child), or 0 if it is not found.</summary>
+    public static unsafe uint AppProcessId(HWND frame)
+    {
+        uint frameOwner = 0;
+        PInvoke.GetWindowThreadProcessId(frame, &frameOwner);
+        uint framePid = frameOwner, found = 0;
+        PInvoke.EnumChildWindows(frame, (child, _) =>
+        {
+            uint pid = 0;
+            PInvoke.GetWindowThreadProcessId(child, &pid);
+            if (pid == 0 || pid == framePid) return true;
+            found = pid;
+            return false;
+        }, 0);
+        return found;
+    }
+
     public static unsafe List<(HWND Window, string Title)> Enumerate()
     {
         var frameHostPids = new HashSet<uint>();

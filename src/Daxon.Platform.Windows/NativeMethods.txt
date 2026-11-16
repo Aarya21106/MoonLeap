@@ -88,3 +88,10 @@ SET_WINDOW_POS_FLAGS
 SHOW_WINDOW_CMD
 TRACK_POPUP_MENU_FLAGS
 UPDATE_LAYERED_WINDOW_FLAGS
+GetWindow
+GetWindowLongPtr
+EnumChildWindows
+ApplicationActivationManager
+IApplicationActivationManager
+GET_WINDOW_CMD
+ACTIVATEOPTIONS

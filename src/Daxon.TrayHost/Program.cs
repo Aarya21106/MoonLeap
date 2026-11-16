@@ -419,11 +419,7 @@ async Task ExecuteAsync(CommandVerb verb, IReadOnlyList<AppEntry> apps)
                         notch.Show(NotchKind.Success, "Quit", app.DisplayName);
                     }
                     else if (await AskAsync($"{app.DisplayName} still has {alive} background process(es). Force end them?"))
-                    {
-                        WindowCloser.ForceKill(app.Id);
-                        Console.WriteLine($"  force ended {app.DisplayName}");
-                        notch.Show(NotchKind.Success, "Force ended", app.DisplayName);
-                    }
+                        await ForceEndAsync(app);
                 }
                 else
                 {
@@ -434,17 +430,41 @@ async Task ExecuteAsync(CommandVerb verb, IReadOnlyList<AppEntry> apps)
             }
             case CommandVerb.ForceClose:
                 if (await AskAsync($"force close {app.DisplayName}? Unsaved work will be lost."))
-                {
-                    notch.Show(NotchKind.Working, "Force closing", app.DisplayName);
-                    var killed = WindowCloser.ForceKill(app.Id);
-                    Console.WriteLine(killed
-                        ? $"  force closed {app.DisplayName}"
-                        : $"  {app.DisplayName} is a Store app and cannot be force closed from here. Close it yourself or use Task Manager.");
-                    if (killed) notch.Show(NotchKind.Success, "Force closed", app.DisplayName);
-                    else notch.Show(NotchKind.Warning, "Can't force close", $"{app.DisplayName} is a Store app · use Task Manager");
-                }
+                    await ForceEndAsync(app);
                 break;
         }
+    }
+}
+
+/// <summary>Ends an app without letting it save (after the user said yes), and reports what really happened.</summary>
+async Task ForceEndAsync(AppEntry app)
+{
+    notch.Show(NotchKind.Working, "Force closing", app.DisplayName);
+    var k = await Task.Run(() => WindowCloser.ForceKill(app.Id));
+    if (!k.Supported)
+    {
+        Console.WriteLine($"  {app.DisplayName} is part of Windows itself and cannot be force closed. Close its windows instead.");
+        notch.Show(NotchKind.Warning, "Can't force close", $"{app.DisplayName} is part of Windows");
+    }
+    else if (k.Survivors > 0 && k.AccessDenied)
+    {
+        notch.Show(NotchKind.Warning, "Needs administrator", $"{app.DisplayName} runs as admin");
+        await CloseAsAdministratorAsync(app.DisplayName, ElevatedHelper.ForceKillFlag, app.Id);
+    }
+    else if (k.Survivors > 0)
+    {
+        Console.WriteLine($"  {k.Survivors} process(es) of {app.DisplayName} did not end.");
+        notch.Show(NotchKind.Error, "Still running", app.DisplayName);
+    }
+    else if (k.Ended == 0)
+    {
+        Console.WriteLine($"  {app.DisplayName} is not running.");
+        notch.Show(NotchKind.Warning, "Not found", $"No running {app.DisplayName}");
+    }
+    else
+    {
+        Console.WriteLine($"  force closed {app.DisplayName}");
+        notch.Show(NotchKind.Success, "Force closed", app.DisplayName);
     }
 }
 

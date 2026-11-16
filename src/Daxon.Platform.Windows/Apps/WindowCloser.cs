@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Daxon.Core.Apps;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Daxon.Platform.Windows.Apps;
 
@@ -12,6 +13,12 @@ namespace Daxon.Platform.Windows.Apps;
 /// <param name="Hung">A window is not responding.</param>
 /// <param name="NotFound">No running process matched the app, so nothing was asked to close.</param>
 public readonly record struct CloseResult(int WindowsLeft, int BackgroundProcesses, bool AccessDenied, bool Hung, bool NotFound = false);
+
+/// <param name="Supported">False for targets that must never be force closed (the Windows shell).</param>
+/// <param name="Ended">Processes that were running and are gone now.</param>
+/// <param name="Survivors">Processes still running after the attempt.</param>
+/// <param name="AccessDenied">Windows refused to end a process (it runs with higher rights than Daxon).</param>
+public readonly record struct ForceKillResult(bool Supported, int Ended, int Survivors, bool AccessDenied);
 
 public static class WindowCloser
 {
@@ -31,65 +38,85 @@ public static class WindowCloser
         (id.StartsWith(GroupPrefix, StringComparison.Ordinal) ? id[GroupPrefix.Length..].Split('|') : [id])
             .Where(n => !SharedProcesses.IsShared(n)).ToArray();
 
-    /// <summary>Step 1 of closing: ask every visible window to close, so the app can save and exit by itself.</summary>
+    /// <summary>Step 1 of closing: ask every top-level window to close, so the app can save and exit by itself.</summary>
     public static async Task<CloseResult> CloseAsync(string id, TimeSpan wait, string? displayName = null)
     {
         if (id == ExplorerWindows.Id) return new(await CloseExplorerWindowsAsync(wait), 0, false, false);
         if (StoreWindows.TryParse(id, out var storeWindow)) return new(await CloseStoreWindowAsync(storeWindow, wait), 0, false, false);
 
         var names = NamesOf(id);
-        var pids = AppPids(names);
-        if (pids.Count == 0 && displayName is not null && ProcessHints.TryGetValue(displayName, out var hinted))
-        {
-            names = [hinted];
-            pids = AppPids(names);
-        }
-        if (pids.Count == 0) return new(0, 0, false, false, NotFound: true);
+        using var procs = AppProcesses.OfNames(names);
+        if (procs.IsEmpty && displayName is not null && ProcessHints.TryGetValue(displayName, out var hinted))
+            return await CloseAsync(hinted, wait, null);
+        if (procs.IsEmpty) return new(0, 0, false, false, NotFound: true);
 
         bool denied = false, hung = false;
-        foreach (var hwnd in Windows(pids, visibleOnly: true))
+        var pids = procs.Pids;
+        foreach (var hwnd in Windows(pids, MainWindowsOnly))
         {
             hung |= PInvoke.IsHungAppWindow(hwnd);
             if (!PInvoke.PostMessage(hwnd, WmClose, 0, 0) && Marshal.GetLastWin32Error() == ErrorAccessDenied) denied = true;
         }
 
-        int windowsLeft = await WaitForWindowsToCloseAsync(names, wait);
+        int windowsLeft = await WaitForWindowsToCloseAsync(pids, wait);
         if (windowsLeft > 0) return new(windowsLeft, 0, denied, hung);
 
-        await Task.Delay(800); // let the process shut down after its last window closed
-        return new(0, CountAlive(pids), denied, hung);
+        return new(0, await procs.WaitForExitAsync(TimeSpan.FromSeconds(1.5)), denied, hung); // the process may need a moment after its last window
     }
 
     /// <summary>Step 2 for "quit": ask hidden windows (tray icons, message windows) to close too. Returns processes still alive.</summary>
     public static async Task<int> EndBackgroundAsync(string id, TimeSpan wait)
     {
         if (id == ExplorerWindows.Id) return 0; // nothing runs in the background except the shell itself, which must stay
-        var names = NamesOf(id);
-        var pids = AppPids(names);
-        foreach (var hwnd in Windows(pids, visibleOnly: false)) PInvoke.PostMessage(hwnd, WmClose, 0, 0);
-
-        var deadline = Stopwatch.GetTimestamp() + (long)(wait.TotalSeconds * Stopwatch.Frequency);
-        while (Stopwatch.GetTimestamp() < deadline && CountAlive(pids) > 0) await Task.Delay(150);
-        return CountAlive(pids);
+        using var procs = AppProcesses.OfNames(NamesOf(id));
+        foreach (var hwnd in Windows(procs.Pids, AnyWindow)) PInvoke.PostMessage(hwnd, WmClose, 0, 0);
+        return await procs.WaitForExitAsync(wait);
     }
 
-    /// <summary>Last resort: terminates the app without letting it save. Callers must confirm with the user first.</summary>
-    public static bool ForceKill(string id)
+    /// <summary>
+    /// Last resort: terminates the app without letting it save. Callers must confirm with the user first.
+    /// Processes are held by handle, so a reused process id can never be hit, and the result says what is really gone.
+    /// </summary>
+    public static ForceKillResult ForceKill(string id)
     {
-        if (id == ExplorerWindows.Id || StoreWindows.TryParse(id, out _)) return false; // Explorer is the shell; Store apps share a frame host: the frame host is shared, so never kill it
-        foreach (var name in NamesOf(id))
-            foreach (var p in Process.GetProcessesByName(name))
-            {
-                try { p.Kill(entireProcessTree: true); }
-                catch (Exception) { /* already gone or access denied */ }
-                finally { p.Dispose(); }
-            }
-        return true;
+        if (id == ExplorerWindows.Id) return new(false, 0, 0, false); // Explorer is the shell: never end it
+
+        // A Store app's window belongs to the shared frame host (never touched); the app itself is the process behind it.
+        Func<AppProcesses> find;
+        if (StoreWindows.TryParse(id, out var frame))
+        {
+            uint appPid = StoreWindows.AppProcessId(frame);
+            if (appPid == 0) return new(true, 0, 0, false);
+            find = () => AppProcesses.OfPid(appPid);
+        }
+        else
+        {
+            var names = NamesOf(id);
+            find = () => AppProcesses.OfNames(names);
+        }
+
+        int ended = 0, denied = 0, survivors = 0;
+        // A second pass catches anything the first round's processes started or restarted on their way out.
+        for (int round = 0; round < 3; round++)
+        {
+            using var procs = find();
+            int before = procs.Pids.Count;
+            if (before == 0) break;
+            denied = procs.Terminate();
+            survivors = procs.WaitForExitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+            ended += before - survivors;
+            if (survivors > 0) break; // refused or stuck: retrying will not change that
+        }
+        return new(true, ended, survivors, denied > 0);
     }
 
-    /// <summary>Visible top-level windows of the app (used to bring a running app to the front).</summary>
-    internal static List<HWND> VisibleWindowsOf(string id) =>
-        id == ExplorerWindows.Id ? ExplorerWindows.Enumerate() : Windows(AppPids(NamesOf(id)), visibleOnly: true);
+    /// <summary>Top-level windows of the app (used to bring a running app to the front).</summary>
+    internal static List<HWND> VisibleWindowsOf(string id)
+    {
+        if (id == ExplorerWindows.Id) return ExplorerWindows.Enumerate();
+        using var procs = AppProcesses.OfNames(NamesOf(id));
+        return Windows(procs.Pids, MainWindowsOnly);
+    }
 
     private static async Task<int> CloseExplorerWindowsAsync(TimeSpan wait)
     {
@@ -115,44 +142,33 @@ public static class WindowCloser
         return 1;
     }
 
-    private static async Task<int> WaitForWindowsToCloseAsync(string[] names, TimeSpan wait)
+    private static async Task<int> WaitForWindowsToCloseAsync(HashSet<uint> pids, TimeSpan wait)
     {
         var deadline = Stopwatch.GetTimestamp() + (long)(wait.TotalSeconds * Stopwatch.Frequency);
         while (Stopwatch.GetTimestamp() < deadline)
         {
-            if (Windows(AppPids(names), visibleOnly: true).Count == 0) return 0;
+            if (Windows(pids, MainWindowsOnly).Count == 0) return 0;
             await Task.Delay(100);
         }
-        return Windows(AppPids(names), visibleOnly: true).Count;
+        return Windows(pids, MainWindowsOnly).Count;
     }
 
-    /// <summary>The app's known processes plus anything they started since (a launcher's game, for example).</summary>
-    private static HashSet<uint> AppPids(IEnumerable<string> processNames)
+    private static bool AnyWindow(HWND hwnd) => true;
+
+    /// <summary>
+    /// The windows a user would click the X on: visible, not a tool palette, and not a pop-up owned by another visible window
+    /// (tooltips, menus and dialogs close with their owner, and must not be mistaken for an app that refused to close).
+    /// </summary>
+    private static bool MainWindowsOnly(HWND hwnd)
     {
-        var roots = PidsOf(processNames);
-        return roots.Count == 0 ? roots : ProcessTree.WithDescendants(ProcessInspector.Snapshot(), roots);
+        if (!PInvoke.IsWindowVisible(hwnd)) return false;
+        var owner = PInvoke.GetWindow(hwnd, GET_WINDOW_CMD.GW_OWNER);
+        if (!owner.IsNull && PInvoke.IsWindowVisible(owner)) return false;
+        var style = (WINDOW_EX_STYLE)(uint)PInvoke.GetWindowLongPtr(hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+        return (style & WINDOW_EX_STYLE.WS_EX_TOOLWINDOW) == 0 || (style & WINDOW_EX_STYLE.WS_EX_APPWINDOW) != 0;
     }
 
-    private static HashSet<uint> PidsOf(IEnumerable<string> processNames)
-    {
-        var pids = new HashSet<uint>();
-        foreach (var name in processNames)
-            foreach (var p in Process.GetProcessesByName(name)) { pids.Add((uint)p.Id); p.Dispose(); }
-        return pids;
-    }
-
-    private static int CountAlive(HashSet<uint> pids)
-    {
-        int alive = 0;
-        foreach (var pid in pids)
-        {
-            try { using var p = Process.GetProcessById((int)pid); if (!p.HasExited) alive++; }
-            catch (Exception) { /* gone */ }
-        }
-        return alive;
-    }
-
-    private static unsafe List<HWND> Windows(HashSet<uint> pids, bool visibleOnly)
+    private static unsafe List<HWND> Windows(HashSet<uint> pids, Func<HWND, bool> accept)
     {
         var found = new List<HWND>();
         if (pids.Count == 0) return found;
@@ -160,7 +176,7 @@ public static class WindowCloser
         {
             uint pid = 0;
             PInvoke.GetWindowThreadProcessId(hwnd, &pid);
-            if (pids.Contains(pid) && (!visibleOnly || PInvoke.IsWindowVisible(hwnd))) found.Add(hwnd);
+            if (pids.Contains(pid) && accept(hwnd)) found.Add(hwnd);
             return true;
         }, 0);
         return found;

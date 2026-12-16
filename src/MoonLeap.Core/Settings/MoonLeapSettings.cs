@@ -34,6 +34,9 @@ public sealed class NotchSettings
 
 public enum SpeechEngine { Local, Cloud }
 
+/// <summary>Where WhatsApp commands go. Auto: the desktop app when it is installed, otherwise WhatsApp Web in Chrome.</summary>
+public enum WhatsAppMode { Auto, App, Web }
+
 public sealed class SpeechSettings
 {
     /// <summary>Where speech is turned into text: on this PC (a downloaded model) or by Groq's hosted Whisper (needs the user's own API key, stored encrypted outside this file).</summary>
@@ -70,6 +73,7 @@ public sealed class CommandSettings
     public bool WhatsApp { get; set; } = true;
     /// <summary>In a WhatsApp chat that is open in front, words that are not a command are typed into the message box (never sent); "send" sends them.</summary>
     public bool TypeInWhatsAppChat { get; set; } = true;
+    public WhatsAppMode WhatsAppMode { get; set; } = WhatsAppMode.Auto;
     public bool SystemSettings { get; set; } = true;
     /// <summary>File Explorer places, terminals in a folder, creating a folder or file, and copying a path.</summary>
     public bool Files { get; set; } = true;

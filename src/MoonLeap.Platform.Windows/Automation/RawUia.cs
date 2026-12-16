@@ -1,0 +1,170 @@
+using System.Runtime.InteropServices;
+using global::Windows.Win32.Foundation;
+
+namespace MoonLeap.Platform.Windows.Automation;
+
+/// <summary>
+/// The few UI Automation calls MoonLeap needs, made through raw vtable slots. The Native AOT host switches off .NET's built-in COM,
+/// so the CsWin32 COM interfaces (IUIAutomation and friends) throw at run time; this is the same technique as
+/// <c>DesktopApi</c> and <c>AppLauncher</c>. Slot numbers come from UIAutomationClient.h (IUnknown takes slots 0-2).
+/// Every method catches its own failures and returns an empty or false result.
+/// </summary>
+internal static unsafe class RawUia
+{
+    private static readonly Guid ClsidCUIAutomation = new("FF48DBA4-60EF-4201-AA87-54103EEF594E");
+    private static readonly Guid IidIUIAutomation = new("30CBE57D-D9D0-452A-AB13-7AC5AC4825EE");
+    private static readonly Guid IidSelectionItemPattern = new("A8EFA66A-0FDA-421A-9194-38021F3578EA");
+    private static readonly Guid IidInvokePattern = new("FB377FBE-8EA6-46D5-9C73-6499642D3059");
+
+    private const int PropertyControlType = 30003, PropertyName = 30005;
+    private const int PatternInvoke = 10000, PatternSelectionItem = 10010;
+    private const int ControlTypeTabItem = 50019, ControlTypeButton = 50000;
+    private const int TreeScopeDescendants = 4;
+    private const ushort VtI4 = 3, VtBstr = 8;
+
+    // IUIAutomation
+    private const int SlotElementFromHandle = 6, SlotCreatePropertyCondition = 23, SlotCreateAndCondition = 25;
+    // IUIAutomationElement
+    private const int SlotFindFirst = 5, SlotFindAll = 6, SlotGetCurrentPatternAs = 14, SlotCurrentName = 23;
+    // IUIAutomationElementArray
+    private const int SlotLength = 3, SlotGetElement = 4;
+    // IUIAutomationSelectionItemPattern.Select and IUIAutomationInvokePattern.Invoke are both slot 3.
+    private const int SlotFirstMethod = 3;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Variant { public ushort Vt; public ushort R1, R2, R3; public nint Value; public nint Extra; }
+
+    [DllImport("ole32.dll")] private static extern int CoCreateInstance(Guid* clsid, nint outer, uint context, Guid* iid, nint* result);
+    [DllImport("ole32.dll")] private static extern int CoInitializeEx(nint reserved, uint flags);
+    [DllImport("oleaut32.dll", CharSet = CharSet.Unicode)] private static extern nint SysAllocString(string text);
+    [DllImport("oleaut32.dll")] private static extern void SysFreeString(nint bstr);
+
+    /// <summary>The names of the tab items under <paramref name="window"/> (Chrome's tab strip), in order. Page content is not walked.</summary>
+    public static List<string> TabNames(HWND window)
+    {
+        var names = new List<string>();
+        WithTabs(window, (array, count) =>
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var element = Element(array, i);
+                if (element == 0) { names.Add(""); continue; }
+                names.Add(NameOf(element));
+                Release(element);
+            }
+            return true;
+        });
+        return names;
+    }
+
+    /// <summary>Selects (switches to) the tab at <paramref name="index"/> of <see cref="TabNames"/>, if its name is still <paramref name="expectedName"/>.</summary>
+    public static bool SelectTab(HWND window, int index, string expectedName) => WithTabs(window, (array, count) =>
+    {
+        if (index >= count) return false;
+        var element = Element(array, index);
+        if (element == 0) return false;
+        try { return NameOf(element) == expectedName && CallPattern(element, PatternSelectionItem, IidSelectionItemPattern); }
+        finally { Release(element); }
+    });
+
+    /// <summary>Presses (Invoke) the first button named <paramref name="name"/> inside <paramref name="window"/>, page content included.</summary>
+    public static bool InvokeButton(HWND window, string name) => WithUia(ui =>
+    {
+        var root = ElementFromHandle(ui, window);
+        if (root == 0) return false;
+        nint byName = 0, isButton = 0, both = 0, button = 0;
+        try
+        {
+            byName = StringCondition(ui, PropertyName, name);
+            isButton = IntCondition(ui, PropertyControlType, ControlTypeButton);
+            if (byName == 0 || isButton == 0) return false;
+            if (((delegate* unmanaged[Stdcall]<nint, nint, nint, nint*, int>)Slot(ui, SlotCreateAndCondition))(ui, byName, isButton, &both) < 0) return false;
+            if (((delegate* unmanaged[Stdcall]<nint, int, nint, nint*, int>)Slot(root, SlotFindFirst))(root, TreeScopeDescendants, both, &button) < 0 || button == 0) return false;
+            return CallPattern(button, PatternInvoke, IidInvokePattern);
+        }
+        finally { Release(button); Release(both); Release(isButton); Release(byName); Release(root); }
+    });
+
+    private static bool WithTabs(HWND window, Func<nint, int, bool> use) => WithUia(ui =>
+    {
+        var root = ElementFromHandle(ui, window);
+        if (root == 0) return false;
+        nint isTab = 0, array = 0;
+        try
+        {
+            isTab = IntCondition(ui, PropertyControlType, ControlTypeTabItem);
+            if (isTab == 0) return false;
+            if (((delegate* unmanaged[Stdcall]<nint, int, nint, nint*, int>)Slot(root, SlotFindAll))(root, TreeScopeDescendants, isTab, &array) < 0 || array == 0) return false;
+            int count;
+            if (((delegate* unmanaged[Stdcall]<nint, int*, int>)Slot(array, SlotLength))(array, &count) < 0) return false;
+            return use(array, count);
+        }
+        finally { Release(array); Release(isTab); Release(root); }
+    });
+
+    private static bool WithUia(Func<nint, bool> use)
+    {
+        try
+        {
+            CoInitializeEx(0, 0); // COINIT_MULTITHREADED; harmless when this thread is already initialised
+            nint ui;
+            var clsid = ClsidCUIAutomation; var iid = IidIUIAutomation;
+            if (CoCreateInstance(&clsid, 0, 0x17, &iid, &ui) < 0 || ui == 0) return false;
+            try { return use(ui); }
+            finally { Release(ui); }
+        }
+        catch (Exception) { return false; }
+    }
+
+    private static nint ElementFromHandle(nint ui, HWND window)
+    {
+        nint element;
+        return ((delegate* unmanaged[Stdcall]<nint, nint, nint*, int>)Slot(ui, SlotElementFromHandle))(ui, (nint)window.Value, &element) < 0 ? 0 : element;
+    }
+
+    private static nint Element(nint array, int index)
+    {
+        nint element;
+        return ((delegate* unmanaged[Stdcall]<nint, int, nint*, int>)Slot(array, SlotGetElement))(array, index, &element) < 0 ? 0 : element;
+    }
+
+    private static nint IntCondition(nint ui, int property, int value) =>
+        Condition(ui, property, new Variant { Vt = VtI4, Value = value });
+
+    private static nint StringCondition(nint ui, int property, string value)
+    {
+        var bstr = SysAllocString(value);
+        try { return Condition(ui, property, new Variant { Vt = VtBstr, Value = bstr }); }
+        finally { SysFreeString(bstr); }
+    }
+
+    private static nint Condition(nint ui, int property, Variant value)
+    {
+        nint condition;
+        return ((delegate* unmanaged[Stdcall]<nint, int, Variant, nint*, int>)Slot(ui, SlotCreatePropertyCondition))(ui, property, value, &condition) < 0 ? 0 : condition;
+    }
+
+    /// <summary>Gets the pattern and calls its first method (Select or Invoke).</summary>
+    private static bool CallPattern(nint element, int patternId, Guid iid)
+    {
+        nint pattern;
+        if (((delegate* unmanaged[Stdcall]<nint, int, Guid*, nint*, int>)Slot(element, SlotGetCurrentPatternAs))(element, patternId, &iid, &pattern) < 0 || pattern == 0) return false;
+        try { return ((delegate* unmanaged[Stdcall]<nint, int>)Slot(pattern, SlotFirstMethod))(pattern) >= 0; }
+        finally { Release(pattern); }
+    }
+
+    private static string NameOf(nint element)
+    {
+        nint bstr;
+        if (((delegate* unmanaged[Stdcall]<nint, nint*, int>)Slot(element, SlotCurrentName))(element, &bstr) < 0 || bstr == 0) return "";
+        try { return (Marshal.PtrToStringBSTR(bstr) ?? "").Trim(); }
+        finally { SysFreeString(bstr); }
+    }
+
+    private static void* Slot(nint com, int index) => (*(void***)com)[index];
+
+    private static void Release(nint com)
+    {
+        if (com != 0) ((delegate* unmanaged[Stdcall]<nint, uint>)Slot(com, 2))(com);
+    }
+}

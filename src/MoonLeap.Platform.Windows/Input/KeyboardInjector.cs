@@ -38,6 +38,11 @@ public static class KeyboardInjector
 
     public static void Enter() => Send(Key(VIRTUAL_KEY.VK_RETURN, false), Key(VIRTUAL_KEY.VK_RETURN, true));
 
+    /// <summary>Ctrl+Alt+/ : WhatsApp Web's own shortcut for its chat search.</summary>
+    public static void CtrlAltSlash() => Send(
+        Key(VIRTUAL_KEY.VK_CONTROL, false), Key(VIRTUAL_KEY.VK_MENU, false), Key(VIRTUAL_KEY.VK_OEM_2, false),
+        Key(VIRTUAL_KEY.VK_OEM_2, true), Key(VIRTUAL_KEY.VK_MENU, true), Key(VIRTUAL_KEY.VK_CONTROL, true));
+
     /// <summary>A bare Alt tap, used so Windows allows a focus change.</summary>
     public static void TapAlt() => Send(Key(VIRTUAL_KEY.VK_MENU, false), Key(VIRTUAL_KEY.VK_MENU, true));
 

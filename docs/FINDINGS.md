@@ -29,7 +29,7 @@ Dev location: `C:\Users\user\Documents\Developer\MoonLeap` (WSL: `/mnt/c/Users/u
 | `src/MoonLeap.Core` | Pure logic, no Windows APIs, fully unit-tested: hotkey chord machine, NLU (normalizer, parsers, matcher, interpreter), usage prior, alias policy, shared-process denylist, process tree. |
 | `src/MoonLeap.Platform.Windows` | Win32/CsWin32: keyboard hook, mic capture, app catalog/indexing/launching, running-app discovery, window closing/focusing, Chrome, WhatsApp, stores for learned data. |
 | `src/MoonLeap.Speech` | sherpa-onnx Parakeet recognizer, hotword builder. |
-| `src/MoonLeap.TrayHost` | The executable. One large top-level `Program.cs`: command handling, confirmation flow, hotkey loop, live preview. |
+| `src/MoonLeap.TrayHost` | The executable. `Program.cs` handles the command-line modes and the single-instance check, then runs `MoonLeapHost`, split by stage (since 2026-12-16): `Host.cs` (shared state, start-up, hotkey loop), `Host.Hear.cs`, `Host.Route.cs`, `Host.Apps.cs`, `Host.Desktops.cs`, `Host.Files.cs`, `Host.WhatsApp.cs`, `Host.Ask.cs`. |
 | `tools/MoonLeap.Eval` | Compare model directories on a wav file. |
 | `tests/MoonLeap.Core.Tests` | xUnit tests. |
 | `models/` | Gitignored speech models (parakeet-unified, parakeet-v2, parakeet-v3, parakeet-110m, zipformer-en). |
@@ -109,7 +109,16 @@ Close is more lenient than Open because it can only pick from the ~dozen running
 - Never close `explorer.exe`.
 - Audio stays in memory (except the opt-in debug wav). No cloud calls.
 
+**Agent mode (decided 2026-12-16, applies once it is built).** Agent mode can't be allowlist-only, because acting on any app on screen is the point. So the rule changes in a narrow way, not by erosion:
+- The reflex layer (everything above) **stays allowlist-only, unchanged**.
+- Every action that doesn't come from the reflex layer (agent, browser DOM, skills, MCP, phone remote) passes **one `SafetyGate` in Core**, which answers Allow / Confirm / Deny.
+- **Deny:** typing into or reading password fields; killing a `SharedProcesses` process or `explorer.exe`; deleting files; system shortcuts while working in the background.
+- **Confirm:** send, submit, pay or buy, delete, credentials, elevated apps, Shift+Delete.
+- New users start in dry-run. Esc twice stops the agent, and touching the mouse pauses it. Every run has a step cap and a token cap. A malformed or missing safety decision counts as "ask" (fail closed), never "allow".
+
 ## 6. Lessons learned (bugs and root causes)
+
+- **Renaming the product renames its data folders (2026-12-16).** After Daxon → MoonLeap, the installed speech model, settings and learned data stayed in `%APPDATA%\Daxon` and `%LOCALAPPDATA%\Daxon`, so MoonLeap reported "No speech model". Fix: the one-time `LegacyDataMigration.MigrateFromDaxon()`, run at host and Settings start-up. Lesson: any rename that touches paths needs a migration in the same change.
 
 | Symptom | Root cause | Fix |
 |---|---|---|

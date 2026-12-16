@@ -2,7 +2,7 @@
 
 This document teaches you the whole project, from "what is it" down to "which Win32 call does what". It is based on reading the actual source, the docs (`docs/FINDINGS.md`, `docs/architecture.md`, `docs/models.md`, `REQUIREMENTS.md`, `CHANGELOG.md`), the installer and CI files, and the git history. Where a statement comes from a specific file, the file is named so you can open it and check.
 
-Numbers in this file (line counts, test count) were measured on 2026-11-30 against commit `37525d1`.
+Numbers in this file (line counts, test count) were last measured on 2026-12-16, on commit `f781b01` plus the uncommitted Phase 0 host split. Section 28 describes where the project is heading (the agent plan), and this file is updated at the end of every phase.
 
 ---
 
@@ -35,6 +35,7 @@ Numbers in this file (line counts, test count) were measured on 2026-11-30 again
 25. [How to run, build, test, debug yourself](#25-how-to-run-build-test-and-debug-yourself)
 26. [Reading order if you want to study the code](#26-suggested-reading-order-for-the-code)
 27. [Glossary](#27-glossary)
+28. [**Where MoonLeap is going: the agent plan**](#28-where-moonleap-is-going-the-agent-plan)
 
 ---
 
@@ -52,7 +53,7 @@ What makes it unusual:
 | **Careful** | Destructive things (force-closing an app, sending a WhatsApp message) always ask for a yes first. |
 | **Forgiving** | If speech recognition mishears an app name ("spot a fly"), a sound-based matcher and your usage history still find Spotify. |
 
-What MoonLeap is **not**: it is not a chatbot, it does not answer questions, it has no wake word ("Hey Moon"), and it does not do text-to-speech replies. It maps a spoken command to a fixed set of actions.
+What MoonLeap is **not** (yet): it is not a chatbot, it does not answer questions, and it does not do text-to-speech replies. It maps a spoken command to a fixed set of actions. You *call* it "Hey Moon": saying "hey moon, open chrome" (or "moonleap …") while holding Ctrl+Win works, because `TextNormalizer` strips that spoken prefix. There is **no always-on wake word**; the microphone opens only while you hold the keys. The planned agent features are in §28.
 
 The original brief (`REQUIREMENTS.md`) also planned a later integration with the author's other project, **TidyWindow** (a WinUI 3 cleanup/update tool). That is **not built**; the base voice assistant came first.
 
@@ -93,7 +94,7 @@ And in parallel there is a second program, **MoonLeap.Settings.exe**, a normal W
 
 ## 3. Repository map
 
-Top level of `D:\MoonLeap` (everything tracked by git is 174 files, ~17.4k lines of C#/XAML counted by `wc`):
+Top level of `D:\MoonLeap` (everything tracked by git is about 185 files, ~17.1k lines of C#/XAML counted by `wc`):
 
 ```
 D:\MoonLeap
@@ -116,7 +117,7 @@ D:\MoonLeap
 │   └── MoonLeap.Settings/            The WPF settings app (separate process).
 │
 ├── tests/
-│   └── MoonLeap.Core.Tests/      xUnit tests (719 pass, no mic or model needed).
+│   └── MoonLeap.Core.Tests/      xUnit tests (759 pass, no mic or model needed).
 │
 ├── tools/                     Developer tools (not shipped to users)
 │   ├── MoonLeap.Eval/                Compare speech models / settings on recordings.
@@ -193,7 +194,7 @@ Target `net10.0-windows`, uses **CsWin32** (a source generator that creates Win3
 
 ### 3.4 `src/MoonLeap.TrayHost` — the always-on program
 
-Just three files, but `Program.cs` is **1,612 lines** of top-level code (C# "top-level statements"). It is the conductor: it creates every component, runs the three pipeline stages, and holds all the command handling (`HandleAsync`, `ExecuteAsync`, `AskAsync`, WhatsApp flows, …). `ParentConsole.cs` is a small helper (§18.4). `MoonLeap.TrayHost.csproj` is where **Native AOT** is switched on.
+`Program.cs` is now a short entry point: it handles the command-line modes and the single-instance check, then runs **`MoonLeapHost`**, the conductor. Until 2026-12-16 all of that was one 1,612-line top-level `Program.cs`. It is now split by stage into partial files: `Host.cs` (shared state, start-up, the hotkey loop), `Host.Hear.cs` (speech to text, live preview), `Host.Route.cs` (`HandleAsync`, the command queue), `Host.Apps.cs` (`ExecuteAsync`, windows, force close, admin fallback), `Host.Desktops.cs`, `Host.Files.cs`, `Host.WhatsApp.cs` and `Host.Ask.cs` (`AskAsync`, answers, dictation). `ParentConsole.cs` is a small helper (§18.4). `MoonLeap.TrayHost.csproj` is where **Native AOT** is switched on.
 
 ### 3.5 `src/MoonLeap.Settings` — the settings app
 
@@ -243,7 +244,7 @@ NuGet packages used (from the `.csproj` files):
 
 ## 5. The complete runtime workflow
 
-This is the whole life of one voice command, in order, with the file that does each step. Open `src/MoonLeap.TrayHost/Program.cs` alongside.
+This is the whole life of one voice command, in order, with the file that does each step. Open `src/MoonLeap.TrayHost/Host.cs` and its `Host.*.cs` parts alongside.
 
 ### Phase A — startup of `MoonLeap.TrayHost.exe`
 
@@ -265,7 +266,7 @@ This is the whole life of one voice command, in order, with the file that does e
 
 ### Phase B — the three independent stages
 
-From the comments in `Program.cs`:
+From the comments in `Host.cs`:
 
 ```
 this loop     only starts and stops recordings, and never waits
@@ -420,6 +421,8 @@ raw transcript
 | Close | 0.80 | 0.08 | 0.64 |
 | Quit | 0.90 | 0.04 | 0.70 |
 
+**Open has two extra ways to run without asking** (`CommandInterpreter.cs`): a *clear* winner (score ≥ 0.80 and ≥ 0.12 ahead of the runner-up), and an app you use *habitually* (it has a usage prior, score ≥ 0.72 and ≥ 0.15 ahead). Opening the wrong app costs little, while a question for every mumbled "Chrome" costs a lot.
+
 Close is more lenient because it can only choose from the dozen-or-so running apps, and `WM_CLOSE` still lets an app show a "save?" prompt.
 
 ### 9.3 Repairs and guards
@@ -431,7 +434,9 @@ Close is more lenient because it can only choose from the dozen-or-so running ap
 
 ### 9.4 What commands exist
 
-The "Command guide" page in Settings (data from `CommandCatalog`/`CommandSearch`) lists everything. Categories: open/close/quit/force-close apps; window control (maximize, minimize/hide, restore, full screen, "make it bigger"); virtual desktops (new, go to N, next/previous, move app to desktop N, open app on desktop); Windows settings & tools from a fixed allowlist ("open power plan", "device manager"); files & folders (open Downloads/Pictures/Recycle Bin/This PC, open in terminal, create folder/file, copy path); Chrome search; WhatsApp (open chat, message, search, call, typing into an open chat, "send").
+The "Command guide" page in Settings (data from `CommandCatalog`/`CommandSearch`) lists everything. Categories: open/close/quit/force-close apps; window control (maximize, minimize/hide, restore, full screen, "make it bigger"); virtual desktops (new, go to N, next/previous, move app to desktop N, open app on desktop); Windows settings & tools from a fixed allowlist ("open power plan", "device manager"); files & folders (open Downloads/Pictures/Recycle Bin/This PC, open in terminal, create folder/file, copy path); Chrome search; WhatsApp (open chat, message, search, call, typing into an open chat, "send"); "open MoonLeap settings" (opens this Settings app; plain "open settings" still means Windows Settings).
+
+**Several commands in one breath.** `CommandSequence` (Core, tested) splits "open Notepad **then** force close Notepad" (also "and then", "after that", "afterwards") into separate commands that run one after another, each with its own questions. It only splits when every part is a real command, so a file name or a message that contains "then" is left alone.
 
 ---
 
@@ -473,6 +478,7 @@ Reads File Explorer's own window list to know "the folder in front" and the sele
 
 - `ChromeSearch` opens a search URL in Chrome specifically.
 - WhatsApp has no official personal API, so MoonLeap uses the **`whatsapp://send?phone=…&text=…`** URI to *pre-fill* a message and then **sends only after you say yes** (or press Y). `WhatsAppBridge` can also type into the search box and (in `.Call`) start voice/video calls via UI automation, only when WhatsApp is the foreground window.
+- **WhatsApp Web.** Settings → Commands → **Use WhatsApp in**: *Automatic* (a WhatsApp Web tab already open in Chrome is used; otherwise the desktop app; WhatsApp Web if no app is installed), *Desktop app*, or *WhatsApp Web (Chrome)* (`CommandSettings.WhatsAppMode`). In web mode `WhatsAppWeb` (Platform.Windows) brings forward the WhatsApp Web tab you already have open: it reads Chrome's tab strips through UI Automation (`Automation/RawUia.cs`, raw vtable calls because the AOT host has .NET's built-in COM switched off), prefers a tab showing unread counts such as "(112) WhatsApp", selects it and brings its window forward. A tab that says "WhatsApp is open in another window" gets its **Use here** button pressed. `MoonLeap.TrayHost --whatsapp-tabs` lists the WhatsApp tabs it can see without touching anything. Only when there is none does it open https://web.whatsapp.com/ (a second WhatsApp tab would only say "WhatsApp is open in another window"), and never a second time within 30 seconds, opens a saved number with `web.whatsapp.com/send?phone=…&text=…`, and finds a name with WhatsApp Web's search shortcut **Ctrl+Alt+/** then Enter on the top result. The host's `Wa*` helpers (`Host.WhatsApp.cs`) send each step to the app or to the web. Sending still waits for your yes. Calls are app-only: in web mode MoonLeap says "Calls need the WhatsApp app".
 - Contact names come from `contacts.json` or `--import-contacts file.vcf` (`VcfParser` → `ContactStore`), matched by sound via `ContactResolver`.
 
 ### 10.7 Voice confirmation — `AskAsync`
@@ -489,6 +495,7 @@ Reads File Explorer's own window list to know "the folder in front" and the sele
 - Runs on its **own thread** with its own message loop (`MoonLeap.Notch`).
 - Rendering: `NotchRenderer` draws into an off-screen DIB, `UpdateLayeredWindow` pushes it to screen with alpha. At rest it is a tiny pill and **no timer is running** (0% CPU); an animation timer (16 ms frames) runs only while it is animating.
 - It also owns the **tray icon** via `Shell_NotifyIcon(NIM_ADD …)`. On `WM_LBUTTONUP` over the tray icon it raises `SettingsRequested`; on right-click it shows a popup menu (`TrackPopupMenu`) with **Settings / Pause / Quit**. It re-adds the icon if Explorer restarts (`TaskbarCreated` message).
+- **Can't find the tray icon?** Windows 11 hides new tray icons: click the **^** (Show hidden icons) arrow at the right of the taskbar, and drag the MoonLeap icon onto the taskbar to keep it visible. Or just say **"open MoonLeap settings"**, or run `MoonLeap.Settings.exe`.
 - `NotchDirector` (Core, tested) arbitrates what is shown when a held key, a running command and an open question all want the notch. `NotchPolicy` formats text for display (e.g. `TailForDisplay`).
 - `tools/MoonLeap.UiPreview` renders every notch state to PNG so UI can be reviewed without running the app.
 
@@ -507,7 +514,7 @@ Tray icon click (or right-click → Settings)
    │  NotchWindow.WindowProc handles WM_TRAY → WM_LBUTTONUP
    ▼
 NotchWindow raises event  SettingsRequested
-   │  (Program.cs wired:  window.SettingsRequested += () => SettingsApp.Open() )
+   │  (Host.cs wired:  window.SettingsRequested += () => SettingsApp.Open() )
    ▼
 SettingsApp.Open(page?)                       src/MoonLeap.Platform.Windows/Settings/SettingsApp.cs
    │  1. FindExe(): look for MoonLeap.Settings.exe in AppContext.BaseDirectory (next to the host).
@@ -568,7 +575,7 @@ The tray host and the settings app **share no memory and have no IPC channel**. 
 
 - **Settings app writes:** `SettingsStore.Save` writes to `settings.json.tmp` then `File.Move(..., overwrite: true)` — an **atomic replace**, so the host can never read a half-written file.
 - **Host watches:** `SettingsStore.OpenAndWatch` creates a `FileSystemWatcher`. Editors and atomic saves fire several events, so a 150 ms **debounce timer** waits for the burst to end, reloads, compares JSON with the last version, and only raises `Changed` if it really differs. Files are read with `FileShare.ReadWrite | FileShare.Delete` so reading never blocks the writer.
-- **Host reacts live:** in `Program.cs`, `settingsStore.Changed` updates pause state and calls `window.Reconfigure()` (notch size/idle style etc.). Command toggles are read via `Cfg()` at the moment each command runs, so they apply immediately. Some options (speech model choice is read each load; hotwords/unload time) apply at the next model load or start.
+- **Host reacts live:** in `Host.cs` (`StartNotch`), `settingsStore.Changed` updates pause state and calls `window.Reconfigure()` (notch size/idle style etc.). Command toggles are read via `Cfg()` at the moment each command runs, so they apply immediately. Some options (speech model choice is read each load; hotwords/unload time) apply at the next model load or start.
 - **Tray "Pause":** implemented as editing `General.Enabled` in the same file, so the tray menu and Settings always agree.
 - **Robustness:** `MoonLeapSettings.Normalize()` clamps values to the ranges the UI offers, so a hand-edited file can't break the app; a damaged file falls back to defaults. JSON uses a **source-generated serializer context** (`MoonLeapSettingsJson`) because Native AOT forbids reflection-based JSON.
 
@@ -578,7 +585,7 @@ Settings sections (`MoonLeapSettings`): **General** (Enabled, ReleaseTailMs, The
 
 ## 15. Installing speech models from Settings
 
-Models are huge (130–640 MB), so they are not shipped. `ModelInstaller.InstallAsync`:
+Models are huge (about 103–640 MB), so they are not shipped. `ModelInstaller.InstallAsync`:
 
 1. Download the `.tar.bz2` from the sherpa-onnx `asr-models` GitHub release with `HttpClient` (progress reported, cancel supported).
 2. Compute **SHA-256** and compare it with the hash pinned in `ModelCatalog`; mismatch → discard.
@@ -613,17 +620,19 @@ From `docs/FINDINGS.md` §5 ("do not weaken") and the code:
 | Location | Content |
 | --- | --- |
 | `%APPDATA%\MoonLeap\settings.json` | Settings |
-| `%APPDATA%\MoonLeap\learned-aliases.json` (+ `learned-pending.json`, `learned-contact-aliases.json`) | Nicknames you confirmed |
+| `%APPDATA%\MoonLeap\learned-aliases.json` (+ `learned-pending.json`, `learned-contact-aliases.json`, `learned-contact-pending.json`) | Nicknames you confirmed |
 | `%APPDATA%\MoonLeap\contacts.json` | WhatsApp contacts, e.g. `{ "Mom": "+919812345678" }` |
 | `%LOCALAPPDATA%\MoonLeap\models\` | Installed speech models |
 | `%LOCALAPPDATA%\MoonLeap\apps-cache.json` | Installed-app catalog cache |
 | `%LOCALAPPDATA%\MoonLeap\process-map.json` | Which processes belong to which app |
 | `%LOCALAPPDATA%\MoonLeap\usage.json`, `contact-usage.json` | What you use most |
-| `%LOCALAPPDATA%\MoonLeap\hotwords.txt`, `bpe.vocab` | Generated when hotwords are on |
+| `%LOCALAPPDATA%\MoonLeap\models\<id>\hotwords.txt`, `bpe.vocab` | Generated inside the model's folder when hotwords are on |
 | `%LOCALAPPDATA%\MoonLeap\cloud-key.bin` | DPAPI-encrypted Groq key |
 | `%LOCALAPPDATA%\MoonLeap\corpus\` | Only if debug audio = All |
 
 Roaming (`%APPDATA%`) holds things you might want to move between PCs; local (`%LOCALAPPDATA%`) holds caches and big files.
+
+**Upgrading from Daxon:** before 2026-12-16 these folders were named `Daxon`. On start-up, both the host and the Settings app call `LegacyDataMigration.MigrateFromDaxon()` (`Platform.Windows/Settings/LegacyDataMigration.cs`), which moves your speech models, settings and learned data across once. It never overwrites something you changed under the new name; it only replaces default `settings.json` and empty `contacts.json` files that a fresh start wrote. Anything it can't move stays in the old `Daxon` folder.
 
 ---
 
@@ -680,7 +689,7 @@ A running `MoonLeap.TrayHost.exe` **locks its own exe**, so rebuilding while it 
 
 ## 19. Tests
 
-`tests/MoonLeap.Core.Tests` — **xUnit**, **719 tests, all passing** (verified this session: "Passed! Failed: 0, Passed: 719, Duration: 1 s"). They need no microphone, speech model or Windows UI because they test `MoonLeap.Core` only.
+`tests/MoonLeap.Core.Tests` — **xUnit**, **759 tests, all passing** (verified 2026-12-16: "Passed! Failed: 0, Passed: 759, Duration: 1 s"). They need no microphone, speech model or Windows UI because they test `MoonLeap.Core` only.
 
 | Test file(s) | What they protect |
 | --- | --- |
@@ -702,7 +711,7 @@ A running `MoonLeap.TrayHost.exe` **locks its own exe**, so rebuilding while it 
 
 | Tool | Purpose |
 | --- | --- |
-| `tools/MoonLeap.Eval` (443 lines) | CLI to compare speech models on recordings. Modes: `--bench` (decode one recording several ways with timing/memory), `--mem` (memory at load/after decode/after unload), `--live` (use the app's real recognizer on a wav or a folder), `--variants`, `--groq` (measure cloud prep treatments). Env vars: `MOONLEAP_EVAL_HOTWORDS`, `MOONLEAP_EVAL_SCORE`, `MOONLEAP_UTTERANCES`. |
+| `tools/MoonLeap.Eval` (443 lines) | CLI to compare speech models on recordings. Modes: `--bench` (decode one recording several ways with timing/memory), `--mem` (memory at load/after decode/after unload), `--live` (use the app's real recognizer on a wav or a folder), `--variants`, `--groq` (measure cloud prep treatments). Env vars: `MOONLEAP_EVAL_HOTWORDS`, `MOONLEAP_EVAL_SCORE`, `MOONLEAP_EVAL_NOBOOST`, `MOONLEAP_JSONL`. |
 | `tools/MoonLeap.UiPreview` | `MoonLeap.UiPreview <outDir> [scale]` renders every notch state to PNG. |
 | `tools/generate_command_dataset.py` | Generates `data/commands/utterances.jsonl` (≈3,260 lines: `{id, split, text, intent, slots}`) from real intents; reads setting names/aliases from `SystemSettings.cs` so they can't drift. |
 | `tools/label_corpus.py` | Interactive tool to hand-label real voice recordings (from `%LOCALAPPDATA%\MoonLeap\corpus`) into `data/commands/corpus_labeled.jsonl`, a *test set that must never be trained on*. It shows the regex parse as a suggestion but never saves it as the label without your explicit `y`, and reports how often you accept suggestions (so the test isn't just a copy of the regex). |
@@ -755,7 +764,7 @@ To release: push a tag like `v0.1.0`; the workflow does the rest.
 7. Cloud (Groq) speech option, Silero VAD prep.
 8. Installer, CI, CodeQL, release workflow, single-instance behaviour.
 
-**Git history (16 commits, 2026-11-15 → 2026-11-16).** The repository on GitHub starts with the first commit `8dd30db` ("Add unit tests for SoundMatcher, Utterance accuracy, and VCF parser; implement evaluation tools") which already contains **124 files / ~11.8k lines** — the earlier private work was imported at once. Then:
+**Git history (17 commits, 2026-11-15 → 2026-12-16).** The repository on GitHub starts with the first commit `8dd30db` ("Add unit tests for SoundMatcher, Utterance accuracy, and VCF parser; implement evaluation tools") which already contains **124 files / ~11.8k lines** — the earlier private work was imported at once. Then:
 
 | Date | Commit (shortened) | What changed |
 | --- | --- | --- |
@@ -772,9 +781,13 @@ To release: push a tag like `v0.1.0`; the workflow does the rest.
 | 11-16 | `c399a81` Fix tray host project file | An XML comment can't contain `--` (it broke the build). |
 | 11-16 | `cd1fe8d` Speech recognition engine + cloud | Groq, Silero, `EngineRecognizer`, `CloudKeyStore`. |
 | 11-16 | `bf56af7` Merge | Merge of `main`. |
-| 11-16 | `37525d1` (latest) | App launching/tracking: better process attribution and window management. |
+| 11-16 | `37525d1` | App launching/tracking: better process attribution and window management. |
+| 12-16 | `f781b01` | **Renamed Daxon → MoonLeap** (solution, projects, namespaces, installer, docs, datasets). The spoken prefix now accepts "moon" / "moonleap" / "moon leap". Fixed doubled UTF-8 BOMs that broke csproj loading. |
+| 12-16 | (uncommitted) | **Phase 0 of the agent plan:** `Program.cs` split into the `MoonLeapHost` partial class (§3.4) with no change in behaviour; `THIRD_PARTY_NOTICES.md` added; the agent-mode safety rule written into FINDINGS §5. |
+| 12-16 | (uncommitted) | **Fixes from your first Phase 0 test:** "open Notepad then force close Notepad" said "Not found" because it was read as one app name: added `CommandSequence` (§9.4). New voice command "open MoonLeap settings". WhatsApp Web mode (§10.6) and the phrasing "send hi to Rahul on WhatsApp". "Open MoonLeap settings" also accepts the usual mishearings ("Moonlight", "moon lip", "moon leaf"). 759 tests. |
+| 12-16 | (uncommitted) | **Fix:** the rename had left installed speech models, settings and learned data in the old `Daxon` folders, so MoonLeap said "No speech model". Added the one-time `LegacyDataMigration` (§17). |
 
-Current state: **Unreleased** in the CHANGELOG (no tagged release yet), 719 passing tests.
+Current state: **Unreleased** in the CHANGELOG (no tagged release yet), 759 passing tests. Next: the agent plan in §28.
 
 ---
 
@@ -812,8 +825,11 @@ Meta-lesson recorded in FINDINGS: *analyse the root cause rather than patching*;
 - Misheard **command verb** ("Raws File Explorer") may still be "not understood"; remaining failures are mostly the recogniser not hearing the target.
 - **RAM while in use ≈ 700 MB** with a 0.6B model (190 MB with 110M, which needs a close mic).
 - No resumable model downloads; the host doesn't notice an uninstall of the model it has loaded until the next load.
-- Not built: **TidyWindow plugin contract**, TTS replies, wake word, non-English commands.
+- Not built: **TidyWindow plugin contract**, TTS replies, an always-on wake word, non-English commands, and everything in the agent plan (§28).
+- No speech model ships with the app: on a fresh PC, Ctrl+Win shows "No speech model" until you install one in Settings → Speech.
 - Some voice flows were not yet verified live (voice yes/no, multi-process close of big game launchers, WhatsApp keystroke search with a real contact) per FINDINGS §7 (written 2026-11-15; later work has since added more).
+- **WhatsApp Web:** the chat is not checked by name after search (MoonLeap opens the top result; the yes/no before sending is the safety net), and calls need the desktop app.
+- **WhatsApp desktop calls via the header button** (`WhatsAppBridge.Call.cs`) use the CsWin32 COM interfaces, which throw "Built-in COM has been disabled" in this host; they fall back to the ms-voip-call link. Moving them to `RawUia` is part of plan phase 5.
 - Virtual-desktop control needs Windows 11 22H2+.
 - License is undecided; builds are unsigned (SmartScreen will warn).
 
@@ -850,6 +866,23 @@ Render screenshots of all settings pages: `src\MoonLeap.Settings\bin\Debug\net10
 
 Where to look when something is wrong: the console output of the tray host (`> "text"`, `-> Execute…`, timing), `MOONLEAP_DEBUG_WAV=1`, and `%APPDATA%\MoonLeap\settings.json`.
 
+**Before you start a dev build:** quit any installed MoonLeap from its tray icon (right-click → Quit). Only one MoonLeap can run at a time (§5, the single-instance mutex), so while the installed copy is running, `dotnet run` just opens Settings and exits. A running host also locks its own `.exe`, so stop it before rebuilding.
+
+### 25.1 The "nothing changed" check after a refactor
+
+Use this whenever code is moved around without meant behaviour changes (Phase 0 used it):
+
+1. **Before** the change, run the same typed commands with `--dry` and save the output:
+   ```powershell
+   dotnet build MoonLeap.slnx
+   $exe = "src\MoonLeap.TrayHost\bin\Debug\net10.0-windows\MoonLeap.TrayHost.exe"
+   "open notepad","close chrome","force close notepad","go to desktop 2","open downloads" |
+     ForEach-Object -Begin { $i = 0 } -Process { $i++; & $exe --say $_ --dry | Select-String -NotMatch "apps from cache" | Out-File "before\$i.txt" }
+   ```
+2. **After** the change, run it again into an `after\` folder and compare: `Compare-Object (Get-Content before\1.txt) (Get-Content after\1.txt)` (no output means identical).
+3. `dotnet test tests/MoonLeap.Core.Tests` must still pass every test (759 today).
+4. `--dry` stops before questions and before anything really happens, so finish with a **live** check: Ctrl+Win "open notepad", "close notepad", "force close notepad" (answer once by voice and once with **Y**), a misheard name that triggers "Did you mean…?", a WhatsApp message (the question stays open), and the tray's Pause and Quit.
+
 ---
 
 ## 26. Suggested reading order for the code
@@ -860,7 +893,7 @@ Where to look when something is wrong: the console output of the tray host (`> "
 4. `src/MoonLeap.Core/Audio/PushToTalkRecorder.cs` and `AudioFraming.cs`.
 5. `src/MoonLeap.Speech/ParakeetRecognizer.cs`.
 6. `src/MoonLeap.Core/Nlu/TextNormalizer.cs` → `IntentParser.cs` → `CommandParser.cs` → `AppMatcher.cs` → `CommandInterpreter.cs` (the "brain").
-7. `src/MoonLeap.TrayHost/Program.cs` — read `HearAsync`, `HandleAsync`, `ExecuteAsync`, `AskAsync` and the main loop at the end.
+7. `src/MoonLeap.TrayHost/Host.cs` and its parts: read `HearAsync` (Host.Hear.cs), `HandleAsync` (Host.Route.cs), `ExecuteAsync` (Host.Apps.cs), `AskAsync` (Host.Ask.cs), and `OnChordSignal` (Host.cs).
 8. `src/MoonLeap.Platform.Windows/Apps/WindowCloser.cs`, `RunningApps.cs`, `AppLauncher.cs`.
 9. `src/MoonLeap.Platform.Windows/Ui/NotchWindow.cs`.
 10. `src/MoonLeap.Platform.Windows/Settings/SettingsApp.cs` and `SettingsStore.cs`, then `src/MoonLeap.Settings/App.xaml.cs`, `MainWindow.xaml`, `ViewModels/SettingsViewModel.cs`.
@@ -900,6 +933,35 @@ Where to look when something is wrong: the console output of the tray host (`> "
 | **Inno Setup** | The tool that builds the Windows installer from `MoonLeap.iss`. |
 | **SARIF** | A standard format for static-analysis results (CodeQL output). |
 | **TidyWindow** | The author's other project; MoonLeap was planned to become its voice layer (not built). |
+
+---
+
+## 28. Where MoonLeap is going: the agent plan
+
+Decided on 2026-12-16 (the full plan is in `Moonleap_build.md`; the reasoning is in the "Moonleap teardown and battle plan"). The idea in one line: **"the Skydive for Windows: zero tokens when it can, agentic when it must. Any model, your keys, local first."**
+
+- **Reflex** = what MoonLeap already is: the rules NLU (§9). It's instant, offline and costs 0 tokens, and it stays allowlist-only.
+- **Cortex** = a new AI "brain" for anything the reflex layer doesn't understand. It reads the screen as text (Windows UI Automation, or the browser DOM), not pixels, and writes one short command per line (`click #12`, `type #4 "hi"`, `press ctrl+s`). MoonLeap carries each line out as soon as it arrives, through one `SafetyGate` (FINDINGS §5).
+- **Brains** you can choose from: a built-in local model (Gemma via llama-server), Ollama / LM Studio, or your own key for Groq, OpenAI, OpenRouter, Gemini or Anthropic. The modes are Auto (recommended), Local only and Cloud only. Signing in with a Claude subscription isn't allowed by Anthropic, so Claude works through an API key.
+- **Skills**: a task the brain solved once is saved as a replayable macro, so the next time it runs in under a second, offline, at 0 tokens.
+- **The Moon companion**: a crescent-moon cursor that flies to whatever MoonLeap is pointing at or clicking.
+
+| Phase | What it adds | Status |
+| --- | --- | --- |
+| P0 | `Program.cs` split into `MoonLeapHost` (§3.4), behaviour unchanged | Built; waiting for your live check (§25.1) |
+| P1 | `SafetyGate` in Core | Next |
+| P2 | Moon companion cursor and new icon | Planned |
+| P3 | Dictate anywhere: hold Right Alt, or say "type …" | Planned |
+| P4 | Brains page, providers and the Auto router (`--ask`) | Planned |
+| P5 | Reading the screen through UI Automation (`--uia-dump`) | Planned |
+| P6 | Command grammar and executor; Dry-run / Drive / Background modes (`--act`) | Planned |
+| P7 | Agent mode, guide mode, edit by voice | Planned |
+| P8 | Browser DOM bridge: Chrome/Edge extension (`--dom-dump`) | Planned |
+| P9 | Skills: teach once, reflex forever | Planned |
+| P10 | Home, Activity and Insights pages | Planned |
+| P11 | Launch kit (README, GEO site, signing), once ownership and license are settled | Planned |
+
+**How each phase works:** build it; then `dotnet build MoonLeap.slnx` must show 0 warnings, every test must pass, and the phase's smoke command must run; this file and FINDINGS get updated; then you get a short "what you'll see / how to try it" list. The next phase starts only after you confirm the current one works. The ideas borrowed from Freefall, OpenJarvis and Clicky are credited in `THIRD_PARTY_NOTICES.md`.
 
 ---
 

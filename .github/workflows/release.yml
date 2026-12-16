@@ -48,14 +48,14 @@ jobs:
           }
           "VERSION=$($Matches.version)" | Add-Content -Path $env:GITHUB_ENV
       - name: Restore
-        run: dotnet restore Daxon.slnx
+        run: dotnet restore MoonLeap.slnx
       - name: Build
-        run: dotnet build Daxon.slnx -c Release --no-restore
+        run: dotnet build MoonLeap.slnx -c Release --no-restore
       - name: Test
         # A test that hangs is named after five minutes (with a small dump of the test host) instead of the job timing out in silence.
         shell: pwsh
         run: |
-          dotnet test tests/Daxon.Core.Tests/Daxon.Core.Tests.csproj -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type mini --logger trx --results-directory artifacts/TestResults
+          dotnet test tests/MoonLeap.Core.Tests/MoonLeap.Core.Tests.csproj -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type mini --logger trx --results-directory artifacts/TestResults
           if ($LASTEXITCODE -ne 0) { throw "Tests failed." }
       - name: Keep the test results
         if: always()
@@ -66,38 +66,38 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
       - name: Publish and build the installer
-        # Both programs into artifacts/package (the settings app self-contained), then artifacts/Daxon-<version>-setup.exe from it.
+        # Both programs into artifacts/package (the settings app self-contained), then artifacts/MoonLeap-<version>-setup.exe from it.
         shell: pwsh
         run: ./installer/build.ps1 -Version $env:VERSION
       - name: Zip
-        # The same files as the installer, for anyone who would rather unpack Daxon than install it.
+        # The same files as the installer, for anyone who would rather unpack MoonLeap than install it.
         shell: pwsh
-        run: Compress-Archive -Path artifacts/package/* -DestinationPath "artifacts/Daxon-$env:VERSION-win-x64.zip"
+        run: Compress-Archive -Path artifacts/package/* -DestinationPath "artifacts/MoonLeap-$env:VERSION-win-x64.zip"
       - name: Write checksums
         # sha256sum format: lower-case hash, two spaces, file name; one line per file, LF line endings.
         shell: pwsh
         run: |
-          $files = "artifacts/Daxon-$env:VERSION-setup.exe", "artifacts/Daxon-$env:VERSION-win-x64.zip"
+          $files = "artifacts/MoonLeap-$env:VERSION-setup.exe", "artifacts/MoonLeap-$env:VERSION-win-x64.zip"
           $lines = foreach ($file in $files) { '{0}  {1}' -f (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path $file -Leaf) }
           [IO.File]::WriteAllText((Join-Path (Get-Location) 'artifacts/SHA256SUMS.txt'), (($lines -join "`n") + "`n"))
           Get-Content artifacts/SHA256SUMS.txt
       - name: Attest the build provenance
         # Records which workflow run, commit and runner made these files. Anyone can check a download with
-        #   gh attestation verify Daxon-<version>-win-x64.zip --repo Cosmos-0118/Daxon
+        #   gh attestation verify MoonLeap-<version>-win-x64.zip --repo Cosmos-0118/MoonLeap
         # GitHub only stores attestations for public user-owned repositories, so the step is skipped while this one is private.
         if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            artifacts/Daxon-*-setup.exe
-            artifacts/Daxon-*-win-x64.zip
+            artifacts/MoonLeap-*-setup.exe
+            artifacts/MoonLeap-*-win-x64.zip
             artifacts/SHA256SUMS.txt
       - name: Attach to the GitHub release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $files = "artifacts/Daxon-$env:VERSION-setup.exe", "artifacts/Daxon-$env:VERSION-win-x64.zip", "artifacts/SHA256SUMS.txt"
+          $files = "artifacts/MoonLeap-$env:VERSION-setup.exe", "artifacts/MoonLeap-$env:VERSION-win-x64.zip", "artifacts/SHA256SUMS.txt"
           # A release written by hand keeps its title and notes; only the files are added or replaced. --clobber lets a re-run for the
           # same tag replace the files; the attestation above records which run made the copy that is live.
           $exists = $false
@@ -105,6 +105,6 @@ jobs:
           if ($exists) {
             gh release upload $env:TAG @files --clobber
           } else {
-            gh release create $env:TAG @files --title "Daxon $env:VERSION" --generate-notes --verify-tag
+            gh release create $env:TAG @files --title "MoonLeap $env:VERSION" --generate-notes --verify-tag
           }
           if ($LASTEXITCODE -ne 0) { throw "Could not publish the release assets." }

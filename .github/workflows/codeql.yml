@@ -43,9 +43,9 @@ jobs:
         # handed to it are invisible to the tracer.
         shell: pwsh
         run: |
-          dotnet restore Daxon.slnx
+          dotnet restore MoonLeap.slnx
           if ($LASTEXITCODE -ne 0) { throw "Restore failed." }
-          dotnet build Daxon.slnx -c Release --no-restore --no-incremental -p:UseSharedCompilation=false
+          dotnet build MoonLeap.slnx -c Release --no-restore --no-incremental -p:UseSharedCompilation=false
           if ($LASTEXITCODE -ne 0) { throw "Build failed." }
       - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:

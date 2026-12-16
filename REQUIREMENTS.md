@@ -1,7 +1,7 @@
-# Daxon: base voice assistant for Windows
+# MoonLeap: base voice assistant for Windows
 
 Status: original requirements brief from the research phase. The base is now built; see `docs/FINDINGS.md` for current state, decisions and lessons.
-Later goal: Daxon becomes the voice layer for TidyWindow (WinUI 3, C#/.NET 10, `My-projects/TidyWindow`). Build the base standalone first.
+Later goal: MoonLeap becomes the voice layer for TidyWindow (WinUI 3, C#/.NET 10, `My-projects/TidyWindow`). Build the base standalone first.
 
 ## 1. Goal
 
@@ -18,7 +18,7 @@ A tiny, always-ready Windows voice assistant. The user presses a global hotkey, 
 | 5 | WhatsApp: send message | "message Rahul on WhatsApp I'll be late" |
 | 6 | WhatsApp: search | "search WhatsApp for invoice" |
 
-Out of scope for v0: TidyWindow integration (cleanup, updates, setup scripts), multi-turn conversation, smart-home or media control, wake word ("hey Daxon"), non-English languages, mobile.
+Out of scope for v0: TidyWindow integration (cleanup, updates, setup scripts), multi-turn conversation, smart-home or media control, wake word ("hey Moon"), non-English languages, mobile.
 
 ## 3. Interaction model
 

@@ -6,19 +6,19 @@
 
 <!-- Tick what you ran and add anything you checked by hand. -->
 
-- [ ] `dotnet build Daxon.slnx -c Release` builds without warnings
-- [ ] `dotnet test tests/Daxon.Core.Tests/Daxon.Core.Tests.csproj -c Release` passes
+- [ ] `dotnet build MoonLeap.slnx -c Release` builds without warnings
+- [ ] `dotnet test tests/MoonLeap.Core.Tests/MoonLeap.Core.Tests.csproj -c Release` passes
 - [ ] Added or updated tests for the changed behavior
-- [ ] Tried the change in the running app (hold Ctrl+Win, or `Daxon.TrayHost --say "..." --dry`)
+- [ ] Tried the change in the running app (hold Ctrl+Win, or `MoonLeap.TrayHost --say "..." --dry`)
 
 ## Checklist
 
 - [ ] The pull request does one thing; unrelated changes are left out.
-- [ ] **Command or matching changes:** added utterances to `tests/Daxon.Core.Tests/Data/utterances.tsv`, and the accuracy test still passes.
+- [ ] **Command or matching changes:** added utterances to `tests/MoonLeap.Core.Tests/Data/utterances.tsv`, and the accuracy test still passes.
 - [ ] **Anything that acts on the PC (close, force close, send):** it asks first when the action is destructive, and `SafetyTests` cover it.
 - [ ] **Performance-sensitive code (hotkey hook, idle loop, notch):** idle CPU is still about 0 and nothing is loaded before the first key press.
 - [ ] Updated the README or `docs/` if user-visible behavior changed.
 
 ## Screenshots
 
-<!-- For notch or settings changes, add before and after screenshots (`tools/Daxon.UiPreview`, `Daxon.Settings.exe --screenshots`). Delete this section otherwise. -->
+<!-- For notch or settings changes, add before and after screenshots (`tools/MoonLeap.UiPreview`, `MoonLeap.Settings.exe --screenshots`). Delete this section otherwise. -->

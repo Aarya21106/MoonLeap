@@ -2766,17 +2766,17 @@
 {"id": "none-0005", "split": "train", "text": "put it on the left", "intent": "none", "slots": {"reason": "snap"}, "note": "snap"}
 {"id": "none-0006", "split": "train", "text": "half screen", "intent": "none", "slots": {"reason": "snap"}, "note": "snap"}
 {"id": "none-0007", "split": "train", "text": "split screen", "intent": "none", "slots": {"reason": "snap"}, "note": "snap"}
-{"id": "none-0008", "split": "train", "text": "tile windows", "intent": "none", "slots": {"reason": "snap, not a command Daxon has"}, "note": "snap, not a command Daxon has"}
-{"id": "none-0009", "split": "train", "text": "turn the volume up", "intent": "none", "slots": {"reason": "volume is not a Daxon command"}, "note": "volume is not a Daxon command"}
-{"id": "none-0010", "split": "train", "text": "mute", "intent": "none", "slots": {"reason": "volume is not a Daxon command"}, "note": "volume is not a Daxon command"}
-{"id": "none-0011", "split": "train", "text": "lock the pc", "intent": "none", "slots": {"reason": "not a Daxon command"}, "note": "not a Daxon command"}
+{"id": "none-0008", "split": "train", "text": "tile windows", "intent": "none", "slots": {"reason": "snap, not a command MoonLeap has"}, "note": "snap, not a command MoonLeap has"}
+{"id": "none-0009", "split": "train", "text": "turn the volume up", "intent": "none", "slots": {"reason": "volume is not a MoonLeap command"}, "note": "volume is not a MoonLeap command"}
+{"id": "none-0010", "split": "train", "text": "mute", "intent": "none", "slots": {"reason": "volume is not a MoonLeap command"}, "note": "volume is not a MoonLeap command"}
+{"id": "none-0011", "split": "train", "text": "lock the pc", "intent": "none", "slots": {"reason": "not a MoonLeap command"}, "note": "not a MoonLeap command"}
 {"id": "none-0012", "split": "train", "text": "what time is it", "intent": "none", "slots": {"reason": "chatter"}, "note": "chatter"}
 {"id": "none-0013", "split": "train", "text": "tell me a joke", "intent": "none", "slots": {"reason": "chatter"}, "note": "chatter"}
 {"id": "none-0014", "split": "train", "text": "play some jazz", "intent": "none", "slots": {"reason": "chatter"}, "note": "chatter"}
 {"id": "none-0015", "split": "train", "text": "open the door", "intent": "none", "slots": {"reason": "not an app"}, "note": "not an app"}
 {"id": "none-0016", "split": "train", "text": "close the door", "intent": "none", "slots": {"reason": "not an app"}, "note": "not an app"}
 {"id": "none-0017", "split": "test", "text": "thanks", "intent": "none", "slots": {"reason": "chatter"}, "note": "chatter"}
-{"id": "none-0018", "split": "train", "text": "thanks daxon", "intent": "none", "slots": {"reason": "chatter"}, "note": "chatter"}
+{"id": "none-0018", "split": "train", "text": "thanks moon", "intent": "none", "slots": {"reason": "chatter"}, "note": "chatter"}
 {"id": "none-0019", "split": "train", "text": "how are you", "intent": "none", "slots": {"reason": "chatter"}, "note": "chatter"}
 {"id": "none-0020", "split": "train", "text": "i'm heading out", "intent": "none", "slots": {"reason": "chatter"}, "note": "chatter"}
 {"id": "none-0021", "split": "train", "text": "move on", "intent": "none", "slots": {"reason": "not a desktop move"}, "note": "not a desktop move"}

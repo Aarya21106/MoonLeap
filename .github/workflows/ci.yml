@@ -70,14 +70,14 @@ jobs:
         with:
           global-json-file: global.json
       - name: Restore
-        run: dotnet restore Daxon.slnx
+        run: dotnet restore MoonLeap.slnx
       - name: Build
         # Warnings are errors (Directory.Build.props). This builds every project, including the WPF settings app and the tools.
-        run: dotnet build Daxon.slnx -c Release --no-restore
+        run: dotnet build MoonLeap.slnx -c Release --no-restore
       - name: Test
         # The unit tests need no speech model and no microphone. A test that hangs is named after five minutes
         # (with a small dump of the test host) instead of the job timing out in silence.
-        run: dotnet test tests/Daxon.Core.Tests/Daxon.Core.Tests.csproj -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type mini --logger trx --results-directory artifacts/TestResults
+        run: dotnet test tests/MoonLeap.Core.Tests/MoonLeap.Core.Tests.csproj -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type mini --logger trx --results-directory artifacts/TestResults
       - name: Keep the test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -110,8 +110,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # The installer, to try on a Windows PC before tagging a release.
-          name: Daxon-setup-test
-          path: artifacts/Daxon-0.0.0-setup.exe
+          name: MoonLeap-setup-test
+          path: artifacts/MoonLeap-0.0.0-setup.exe
           retention-days: 7
 
   # The one job to require. It passes when every job that was needed passed, and when a job was skipped because nothing it covers changed.

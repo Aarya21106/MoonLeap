@@ -1,45 +1,45 @@
-# Daxon: findings, decisions and lessons
+# MoonLeap: findings, decisions and lessons
 
 Read this first if you are a new session (human or AI). It records what was built, why, what broke, and what is still open. Last updated 2026-11-15.
 
-## 1. What Daxon is
+## 1. What MoonLeap is
 
 A standalone, fast Windows voice assistant. Hold **Ctrl+Win**, speak, release; the action runs. It will later plug into the user's TidyWindow project (`../My-projects/TidyWindow`, C#/.NET 10 WinUI 3) to run updates, cleanup and setup scripts. The base comes first.
 
 Base capabilities: open/launch/close/quit/force-close apps, search in Chrome, WhatsApp (open chat, pre-fill a message, search).
 
-Goals from the user: speech understanding about as good as ChatGPT/Claude voice (~99% on commands), very fast, optimized for Windows, a niche name that can rank on Google. The name **Daxon** was chosen by the user after several rounds (they rejected generic and hard-to-say names; they wanted a short, Siri-like word).
+Goals from the user: speech understanding about as good as ChatGPT/Claude voice (~99% on commands), very fast, optimized for Windows, a niche name that can rank on Google. The name **MoonLeap** was chosen by the user after several rounds (they rejected generic and hard-to-say names; they wanted a short, Siri-like word).
 
-Dev location: `C:\Users\user\Documents\Developer\Daxon` (WSL: `/mnt/c/Users/user/Documents/Developer/Daxon`). Not a git repo.
+Dev location: `C:\Users\user\Documents\Developer\MoonLeap` (WSL: `/mnt/c/Users/user/Documents/Developer/MoonLeap`). Not a git repo.
 
 ## 2. Stack and build
 
 - C# / .NET 10 (SDK 10.0.403, `global.json` pins 10.0.300), Native AOT, `Microsoft.Windows.CsWin32`.
-- Run builds from WSL with `dotnet.exe`. Run tests: `dotnet.exe test tests/Daxon.Core.Tests` (99 pass).
+- Run builds from WSL with `dotnet.exe`. Run tests: `dotnet.exe test tests/MoonLeap.Core.Tests` (99 pass).
 - **AOT publish** needs `-p:IlcUseEnvironmentalTools=true` run after `vcvars64.bat`. The linker is not auto-found for Visual Studio 2026 (v18). Result is ~3.5 MB.
-- A running `Daxon.TrayHost.exe` locks the exe. Build to another dir with `-p:OutDir=artifacts/check/` for tests.
-- Typed test modes (no mic needed, they act on the real PC): `Daxon.TrayHost --say "close notepad" [--dry]`, `--list-running`.
-- Env vars (PowerShell syntax `$env:NAME="1"`, a bare `NAME=1` does nothing): `DAXON_DEBUG_WAV=1` saves the last utterance to `%TEMP%\daxon-last.wav`; `DAXON_HOTWORDS=1` enables hotword biasing.
+- A running `MoonLeap.TrayHost.exe` locks the exe. Build to another dir with `-p:OutDir=artifacts/check/` for tests.
+- Typed test modes (no mic needed, they act on the real PC): `MoonLeap.TrayHost --say "close notepad" [--dry]`, `--list-running`.
+- Env vars (PowerShell syntax `$env:NAME="1"`, a bare `NAME=1` does nothing): `MOONLEAP_DEBUG_WAV=1` saves the last utterance to `%TEMP%\moonleap-last.wav`; `MOONLEAP_HOTWORDS=1` enables hotword biasing.
 - Your tests that touch the live PC (open/close apps) affect the user's real windows. Say so when you close something of theirs.
 
 ## 3. Project layout
 
 | Path | Purpose |
 |---|---|
-| `src/Daxon.Core` | Pure logic, no Windows APIs, fully unit-tested: hotkey chord machine, NLU (normalizer, parsers, matcher, interpreter), usage prior, alias policy, shared-process denylist, process tree. |
-| `src/Daxon.Platform.Windows` | Win32/CsWin32: keyboard hook, mic capture, app catalog/indexing/launching, running-app discovery, window closing/focusing, Chrome, WhatsApp, stores for learned data. |
-| `src/Daxon.Speech` | sherpa-onnx Parakeet recognizer, hotword builder. |
-| `src/Daxon.TrayHost` | The executable. One large top-level `Program.cs`: command handling, confirmation flow, hotkey loop, live preview. |
-| `tools/Daxon.Eval` | Compare model directories on a wav file. |
-| `tests/Daxon.Core.Tests` | xUnit tests. |
+| `src/MoonLeap.Core` | Pure logic, no Windows APIs, fully unit-tested: hotkey chord machine, NLU (normalizer, parsers, matcher, interpreter), usage prior, alias policy, shared-process denylist, process tree. |
+| `src/MoonLeap.Platform.Windows` | Win32/CsWin32: keyboard hook, mic capture, app catalog/indexing/launching, running-app discovery, window closing/focusing, Chrome, WhatsApp, stores for learned data. |
+| `src/MoonLeap.Speech` | sherpa-onnx Parakeet recognizer, hotword builder. |
+| `src/MoonLeap.TrayHost` | The executable. One large top-level `Program.cs`: command handling, confirmation flow, hotkey loop, live preview. |
+| `tools/MoonLeap.Eval` | Compare model directories on a wav file. |
+| `tests/MoonLeap.Core.Tests` | xUnit tests. |
 | `models/` | Gitignored speech models (parakeet-unified, parakeet-v2, parakeet-v3, parakeet-110m, zipformer-en). |
 | `artifacts/` | Scratch builds and test audio. |
 | `REQUIREMENTS.md` | Original requirements brief given to the research agent. |
 
 Runtime data on the user's machine:
 
-- `%LOCALAPPDATA%\Daxon\`: `apps-cache.json`, `process-map.json`, `usage.json`, `hotwords.txt`, `bpe.vocab`.
-- `%APPDATA%\Daxon\`: `learned-aliases.json`, `contacts.json` (`{ "Mom": "+9198..." }`, currently empty).
+- `%LOCALAPPDATA%\MoonLeap\`: `apps-cache.json`, `process-map.json`, `usage.json`, `hotwords.txt`, `bpe.vocab`.
+- `%APPDATA%\MoonLeap\`: `learned-aliases.json`, `contacts.json` (`{ "Mom": "+9198..." }`, currently empty).
 
 ## 4. Architecture decisions and why
 
@@ -76,7 +76,7 @@ Close is more lenient than Open because it can only pick from the ~dozen running
 ### App context ("know every app on the PC")
 - `AppCatalog` caches installed apps to disk (loads in 2–29 ms) and refreshes in the background from `Get-StartApps` plus the registry (App Paths exe names, Uninstall publisher).
 - `AppEntry.Aliases` and the `AppAliases` table cover common spoken forms (vs code, edge, terminal, chat gpt, store…). `LearnedAliases` stores nicknames the user confirmed.
-- `ProcessMap`: after Daxon launches an app, `AppTracker` watches new processes (20 s, 6 s for typed commands) and records which processes belong to it, so closing works when the process name differs from the app name.
+- `ProcessMap`: after MoonLeap launches an app, `AppTracker` watches new processes (20 s, 6 s for typed commands) and records which processes belong to it, so closing works when the process name differs from the app name.
 
 ### Open flow
 - If already running, focus it (restore + `SetForegroundWindow`, with an Alt-tap fallback for the foreground lock).
@@ -126,12 +126,12 @@ Close is more lenient than Open because it can only pick from the ~dozen running
 | Gemini "not running" (tray app) | No window | Name-prefix link of windowless processes + `includeBackground` |
 | "Closed X" / "I want you to…" / "Microsoft's" not parsed | Missing verb forms and lead-ins | Added to normalizer/parsers |
 | Start menu popped on Ctrl+Win release | No suppression | Inject `0xE8` tap at chord start |
-| Pasted logs looked like fixed bugs still broken | The user ran an older build | Tell them to restart Daxon; check build time before debugging |
+| Pasted logs looked like fixed bugs still broken | The user ran an older build | Tell them to restart MoonLeap; check build time before debugging |
 
 Build-time gotchas:
 - CsWin32: `SetWindowsHookEx` returns `HHOOK` (no SafeHandle), so unhook manually; key-message constants are missing, define locally.
 - Toolhelp: use `Process32FirstW/NextW` with a `SafeFileHandle` wrapper; ANSI variants and `HANDLE` vs `SafeHandle` mismatch otherwise.
-- Inside namespace `Daxon.Platform.Windows`, `Windows.Win32` clashes: write `global::Windows.Win32…`.
+- Inside namespace `MoonLeap.Platform.Windows`, `Windows.Win32` clashes: write `global::Windows.Win32…`.
 - NAudio `WaveInEvent` is obsolete; use `WaveIn` (30 ms buffers). Stop must wait for the last buffer.
 - Console live-preview: reprinting the whole partial line past terminal width spams lines; truncate and only print on change.
 
@@ -150,7 +150,7 @@ Verified on the user's PC (by voice or typed): hotkey, Parakeet v2 transcription
 - Optional cloud STT fallback was discussed, not built.
 - Quit on tray apps (WhatsApp) needs a force-end confirmation by design.
 - Console output from the background tracker can interleave with other output.
-- **Not built:** tray icon/HUD overlay, autostart, TTS replies, the TidyWindow `IDaxonCommand` plugin contract (command name, parameter schema, example phrases, handler; TidyWindow must keep its own preview-before-change safety).
+- **Not built:** tray icon/HUD overlay, autostart, TTS replies, the TidyWindow `IMoonLeapCommand` plugin contract (command name, parameter schema, example phrases, handler; TidyWindow must keep its own preview-before-change safety).
 
 ## 9. Working agreements with this user
 
@@ -161,7 +161,7 @@ Verified on the user's PC (by voice or typed): hotkey, Parakeet v2 transcription
 
 ## 10. Speech accuracy and RAM study (2026-11-15)
 
-Trigger: the user saw ~1 GB of RAM and poor recognition. Measured with `tools/Daxon.Eval` on their own recordings (`artifacts/clip.wav`, and a 73 s mumbled command list in `%LOCALAPPDATA%\Daxon\corpus`); raw outputs are in `artifacts/bench/`.
+Trigger: the user saw ~1 GB of RAM and poor recognition. Measured with `tools/MoonLeap.Eval` on their own recordings (`artifacts/clip.wav`, and a 73 s mumbled command list in `%LOCALAPPDATA%\MoonLeap\corpus`); raw outputs are in `artifacts/bench/`.
 
 Root causes found:
 
@@ -194,12 +194,12 @@ Eval tool modes added: `--bench <wav> <modelDir> [hotwords|-] [denoiser.onnx]` (
 ### Keeping the loaded model out of physical RAM (2026-11-15)
 
 - **Memory-mapping the weights does not work here.** Re-saving the encoder with its weights in an external file (the form ONNX Runtime can map) still gave 615 MB private memory against 690 MB: the runtime copies the weights. It would need a custom sherpa-onnx/ONNX Runtime build.
-- **Working-set trim works.** `WorkingSet.Trim()` (Platform.Windows) runs 3 s after each transcription. Measured with `Daxon.Eval --mem`: working set 925 MB to 1 MB; the next 2 s decode takes 103 ms instead of 68 ms, then back to normal. Windows keeps the pages cached while RAM is free and writes them to the page file (SSD) when another app needs the room.
+- **Working-set trim works.** `WorkingSet.Trim()` (Platform.Windows) runs 3 s after each transcription. Measured with `MoonLeap.Eval --mem`: working set 925 MB to 1 MB; the next 2 s decode takes 103 ms instead of 68 ms, then back to normal. Windows keeps the pages cached while RAM is free and writes them to the page file (SSD) when another app needs the room.
 - What it does not change: the commit charge (Task Manager's "Commit size") stays ~700-960 MB until the idle unload, and a decode still needs the whole model in RAM for its ~100 ms. If Windows has actually paged the model out, the next command re-reads it from the page file (not measured; expect roughly the cold-load time).
 
 ### Accuracy on the user's own recordings (2026-11-15)
 
-Method: `tests/Daxon.Core.Tests/Data/utterances.tsv` holds real recogniser output (heard text, expected command). `UtteranceAccuracyTests` runs each row through `IntentParser` + `CommandInterpreter` and fails if fewer than 112 of 132 resolve (run or "Did you mean" containing the right answer) or any wrong action runs. `DAXON_UTTERANCES=<tsv>` scores another set (for example the output of `Daxon.Eval --live` for a model or hotword setting). `Daxon.Eval --live` reads `DAXON_EVAL_HOTWORDS="A;B"` and `DAXON_EVAL_SCORE`.
+Method: `tests/MoonLeap.Core.Tests/Data/utterances.tsv` holds real recogniser output (heard text, expected command). `UtteranceAccuracyTests` runs each row through `IntentParser` + `CommandInterpreter` and fails if fewer than 112 of 132 resolve (run or "Did you mean" containing the right answer) or any wrong action runs. `MOONLEAP_UTTERANCES=<tsv>` scores another set (for example the output of `MoonLeap.Eval --live` for a model or hotword setting). `MoonLeap.Eval --live` reads `MOONLEAP_EVAL_HOTWORDS="A;B"` and `MOONLEAP_EVAL_SCORE`.
 
 - **Slowing the audio does not help.** sox `tempo` 0.85 and 0.7 fixed very fast synthetic speech but made the user's real clips worse (clearly wrong: 4 at 1.0x, 9 at 0.85x, 7 at 0.7x). Not built.
 - **A boosted app name that sounds like a command word steals the verb.** With "Claude" boosted, "Close ..." was heard as "Claude ..." in 15 of 94 clips; with no boosting, 0. `HotwordBuilder` now skips names whose sound is within 0.72 of open/close/quit/exit/start/stop/launch/search. Chrome (0.70) is kept.
@@ -212,10 +212,10 @@ Method: `tests/Daxon.Core.Tests/Data/utterances.tsv` holds real recogniser outpu
 
 ## 11. In-app model install (2026-11-15)
 
-- Models are no longer a manual step: Settings → Speech lists the four catalog models with Install / Uninstall (`Daxon.Core/Models`, `Daxon.Settings/Models/ModelInstaller.cs`). Archives come from the sherpa-onnx `asr-models` release, hashes pinned from GitHub's asset digests. The `parakeet-unified` and `parakeet-110m` local copies were confirmed identical in file size to `...unified-en-0.6b-int8-non-streaming` and `...parakeet_tdt_transducer_110m-en-36000-int8` (the `tdt_ctc` 110M archive is a different model).
-- Installed models go to `%LOCALAPPDATA%\Daxon\models` so a release ZIP unpacked anywhere works; the old "models folder above the exe" lookup still works.
+- Models are no longer a manual step: Settings → Speech lists the four catalog models with Install / Uninstall (`MoonLeap.Core/Models`, `MoonLeap.Settings/Models/ModelInstaller.cs`). Archives come from the sherpa-onnx `asr-models` release, hashes pinned from GitHub's asset digests. The `parakeet-unified` and `parakeet-110m` local copies were confirmed identical in file size to `...unified-en-0.6b-int8-non-streaming` and `...parakeet_tdt_transducer_110m-en-36000-int8` (the `tdt_ctc` 110M archive is a different model).
+- Installed models go to `%LOCALAPPDATA%\MoonLeap\models` so a release ZIP unpacked anywhere works; the old "models folder above the exe" lookup still works.
 - Unpacking uses Windows' own `tar.exe` (reads `.tar.bz2`), so no compression library was added.
 - The host resolves the model each time it loads (`ParakeetRecognizer` takes a `Func<string>`), starts with none installed, and on a press with no model shows an error in the notch and opens Settings → Speech once per session.
-- Uninstall renames the folder first; Windows refuses that while a file inside is open, so a model Daxon has loaded is never half-deleted (tested).
+- Uninstall renames the folder first; Windows refuses that while a file inside is open, so a model MoonLeap has loaded is never half-deleted (tested).
 - `.gitignore` had `models/`, which on Windows (case-insensitive) also ignored the new `Models/` source folders; it is now `/models/`.
 - Not done: resumable downloads, and the host does not yet notice an uninstall of the model it has loaded until it next loads.

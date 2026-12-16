@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/Cosmos-0118/Daxon/security/advisories/new
+    url: https://github.com/Cosmos-0118/MoonLeap/security/advisories/new
     about: Report security problems privately. Please do not open a public issue for them.
   - name: Read the documentation
-    url: https://github.com/Cosmos-0118/Daxon/tree/main/docs
+    url: https://github.com/Cosmos-0118/MoonLeap/tree/main/docs
     about: Architecture, findings and how to set up a speech model.

@@ -6,12 +6,12 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea. Daxon stays small and fast on purpose (see the performance targets in the README), so explain the problem first.
+        Thanks for the idea. MoonLeap stays small and fast on purpose (see the performance targets in the README), so explain the problem first.
 
   - type: dropdown
     id: area
     attributes:
-      label: Which part of Daxon is this about?
+      label: Which part of MoonLeap is this about?
       options:
         - A new voice command
         - Speech recognition

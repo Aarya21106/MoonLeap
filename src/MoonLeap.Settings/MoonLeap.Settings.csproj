@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>MoonLeap.Settings</RootNamespace>
+    <AssemblyName>MoonLeap.Settings</AssemblyName>
+    <ApplicationIcon>Assets\MoonLeap.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- ThemeMode (the Windows 11 Fluent look for built-in controls) is still marked experimental in WPF. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MoonLeap.Core\MoonLeap.Core.csproj" />
+    <ProjectReference Include="..\MoonLeap.Platform.Windows\MoonLeap.Platform.Windows.csproj" />
+    <Resource Include="Assets\MoonLeap.ico" />
+  </ItemGroup>
+</Project>

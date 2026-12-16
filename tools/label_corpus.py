@@ -5,7 +5,7 @@
     python3 tools/label_corpus.py coverage   # what the labeled set covers, and what still has to be recorded
     python3 tools/label_corpus.py status     # counts only
 
-Input is %LOCALAPPDATA%\\Daxon\\corpus: a .txt next to each .wav holds what Daxon heard. The text is the INPUT that gets
+Input is %LOCALAPPDATA%\\MoonLeap\\corpus: a .txt next to each .wav holds what MoonLeap heard. The text is the INPUT that gets
 scored; the label is what the speaker MEANT ("Open display cities." means Display Settings). Output is
 data/commands/corpus_labeled.jsonl, the same shape as utterances.jsonl plus the wav name. It is a separate file on purpose:
 utterances.jsonl is synthetic training data, and this one is the test set that must never be trained on.
@@ -30,10 +30,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "commands"
 ON_WINDOWS = os.name == "nt"
-# On Windows the folder is %LOCALAPPDATA%\\Daxon\\corpus; under WSL the same folder is reached through /mnt/c.
-DEFAULT_CORPUS = (Path(os.environ["LOCALAPPDATA"]) if ON_WINDOWS and "LOCALAPPDATA" in os.environ else Path("/mnt/c/Users/user/AppData/Local")) / "Daxon" / "corpus"
-EVAL_EXE = ROOT / "tools" / "Daxon.Eval" / "bin" / "Debug" / "net10.0" / "Daxon.Eval.exe"
-BUILD = ["dotnet", "build", "tools\\Daxon.Eval", "--nologo", "-v", "q"] if ON_WINDOWS else ["cmd.exe", "/c", "dotnet build tools\\Daxon.Eval --nologo -v q"]
+# On Windows the folder is %LOCALAPPDATA%\\MoonLeap\\corpus; under WSL the same folder is reached through /mnt/c.
+DEFAULT_CORPUS = (Path(os.environ["LOCALAPPDATA"]) if ON_WINDOWS and "LOCALAPPDATA" in os.environ else Path("/mnt/c/Users/user/AppData/Local")) / "MoonLeap" / "corpus"
+EVAL_EXE = ROOT / "tools" / "MoonLeap.Eval" / "bin" / "Debug" / "net10.0" / "MoonLeap.Eval.exe"
+BUILD = ["dotnet", "build", "tools\\MoonLeap.Eval", "--nologo", "-v", "q"] if ON_WINDOWS else ["cmd.exe", "/c", "dotnet build tools\\MoonLeap.Eval --nologo -v q"]
 
 APP_VERBS = {"open", "close", "quit", "force close"}
 WINDOW_VERBS = {"maximize", "minimize", "restore", "fullscreen", "shrink"}
@@ -100,7 +100,7 @@ def read_corpus(corpus: Path) -> tuple[dict[str, dict], int, int]:
 
 
 def suggest(texts: list[str]) -> dict[str, dict]:
-    """The regex parser's reading of each text, from tools/Daxon.Eval --parse. Empty when it cannot be built."""
+    """The regex parser's reading of each text, from tools/MoonLeap.Eval --parse. Empty when it cannot be built."""
     work_in, work_out = DATA / "_suggest_in.jsonl", DATA / "_suggest_out.jsonl"
     try:
         subprocess.run(BUILD, cwd=ROOT, check=True, capture_output=True, stdin=subprocess.DEVNULL)
@@ -215,7 +215,7 @@ def run_label(args) -> None:
     corpus = Path(args.corpus)
     out = Path(args.out)
     if not corpus.is_dir():
-        sys.exit(f"corpus folder not found: {corpus}\nPass it with --corpus \"C:\\Users\\you\\AppData\\Local\\Daxon\\corpus\"")
+        sys.exit(f"corpus folder not found: {corpus}\nPass it with --corpus \"C:\\Users\\you\\AppData\\Local\\MoonLeap\\corpus\"")
     items, files, empty = read_corpus(corpus)
     labeled = load_jsonl(out)
     done = {r["key"] for r in labeled}

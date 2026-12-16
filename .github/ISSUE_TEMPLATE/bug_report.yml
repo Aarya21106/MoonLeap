@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Daxon does not work as it should.
+description: Something in MoonLeap does not work as it should.
 title: "[Bug]: "
 labels: ["bug"]
 body:
@@ -8,14 +8,14 @@ body:
       value: |
         Thanks for taking the time to report a problem.
 
-        **Security problems:** do not report them here. Follow the [security policy](https://github.com/Cosmos-0118/Daxon/security/policy) instead.
+        **Security problems:** do not report them here. Follow the [security policy](https://github.com/Cosmos-0118/MoonLeap/security/policy) instead.
 
-        Please search [existing issues](https://github.com/Cosmos-0118/Daxon/issues?q=is%3Aissue) first.
+        Please search [existing issues](https://github.com/Cosmos-0118/MoonLeap/issues?q=is%3Aissue) first.
 
   - type: input
     id: version
     attributes:
-      label: Daxon version
+      label: MoonLeap version
       description: The release you downloaded, or the commit if you built from source.
       placeholder: "0.1.0"
     validations:
@@ -69,8 +69,8 @@ body:
   - type: textarea
     id: utterance
     attributes:
-      label: What did you say, and what did Daxon show?
-      description: The exact words if you can, and the text the notch displayed. `Daxon.TrayHost --say "<words>" --dry` shows what a phrase would do without acting.
+      label: What did you say, and what did MoonLeap show?
+      description: The exact words if you can, and the text the notch displayed. `MoonLeap.TrayHost --say "<words>" --dry` shows what a phrase would do without acting.
     validations:
       required: true
 

@@ -1,4 +1,4 @@
-"""Build data/commands/utterances.jsonl from Daxon's real intents.
+"""Build data/commands/utterances.jsonl from MoonLeap's real intents.
 
 Each line is one spoken command and the intent it should get. The settings
 names and aliases are read from SystemSettings.cs so that list cannot drift.
@@ -16,7 +16,7 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SETTINGS_CS = ROOT / "src" / "Daxon.Core" / "Nlu" / "SystemSettings.cs"
+SETTINGS_CS = ROOT / "src" / "MoonLeap.Core" / "Nlu" / "SystemSettings.cs"
 OUT = ROOT / "data" / "commands" / "utterances.jsonl"
 
 # Spoken app names. Kept off words the window parser refuses (text, zoom, screen).
@@ -501,17 +501,17 @@ def main() -> None:
         ("put it on the left", "snap"),
         ("half screen", "snap"),
         ("split screen", "snap"),
-        ("tile windows", "snap, not a command Daxon has"),
-        ("turn the volume up", "volume is not a Daxon command"),
-        ("mute", "volume is not a Daxon command"),
-        ("lock the pc", "not a Daxon command"),
+        ("tile windows", "snap, not a command MoonLeap has"),
+        ("turn the volume up", "volume is not a MoonLeap command"),
+        ("mute", "volume is not a MoonLeap command"),
+        ("lock the pc", "not a MoonLeap command"),
         ("what time is it", "chatter"),
         ("tell me a joke", "chatter"),
         ("play some jazz", "chatter"),
         ("open the door", "not an app"),
         ("close the door", "not an app"),
         ("thanks", "chatter"),
-        ("thanks daxon", "chatter"),
+        ("thanks moon", "chatter"),
         ("how are you", "chatter"),
         ("i'm heading out", "chatter"),
         ("move on", "not a desktop move"),

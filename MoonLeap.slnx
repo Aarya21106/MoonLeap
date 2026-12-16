@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MoonLeap.Core/MoonLeap.Core.csproj" />
+    <Project Path="src/MoonLeap.Platform.Windows/MoonLeap.Platform.Windows.csproj" />
+    <Project Path="src/MoonLeap.Settings/MoonLeap.Settings.csproj" />
+    <Project Path="src/MoonLeap.Speech/MoonLeap.Speech.csproj" />
+    <Project Path="src/MoonLeap.TrayHost/MoonLeap.TrayHost.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MoonLeap.Core.Tests/MoonLeap.Core.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/MoonLeap.Eval/MoonLeap.Eval.csproj" />
+    <Project Path="tools/MoonLeap.UiPreview/MoonLeap.UiPreview.csproj" />
+  </Folder>
+</Solution>

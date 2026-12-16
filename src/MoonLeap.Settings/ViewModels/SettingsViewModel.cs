@@ -40,6 +40,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     public static readonly IReadOnlyList<Choice> DisplayChoices = [new("Primary display", NotchDisplay.Primary), new("Display with the mouse", NotchDisplay.CursorDisplay)];
     public static readonly IReadOnlyList<Choice> EngineChoices = [new("Local", SpeechEngine.Local), new("Cloud", SpeechEngine.Cloud)];
     public static readonly IReadOnlyList<Choice> CloudModelChoices = [new("Whisper large v3 turbo (fast)", CloudModels.Turbo), new("Whisper large v3 (most accurate)", CloudModels.Large)];
+    public static readonly IReadOnlyList<Choice> WhatsAppModeChoices = [new("Automatic", WhatsAppMode.Auto), new("Desktop app", WhatsAppMode.App), new("WhatsApp Web (Chrome)", WhatsAppMode.Web)];
     public static readonly IReadOnlyList<Choice> DebugAudioChoices = [new("Off", DebugAudioMode.Off), new("Keep the last recording", DebugAudioMode.Last), new("Keep every recording", DebugAudioMode.All)];
 
     private readonly SettingsStore _store;
@@ -187,6 +188,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     public bool VirtualDesktops { get => _s.Commands.VirtualDesktops; set => Set(_s.Commands.VirtualDesktops, value, v => _s.Commands.VirtualDesktops = v); }
     public bool ChromeSearch { get => _s.Commands.ChromeSearch; set => Set(_s.Commands.ChromeSearch, value, v => _s.Commands.ChromeSearch = v); }
     public bool WhatsApp { get => _s.Commands.WhatsApp; set => Set(_s.Commands.WhatsApp, value, v => _s.Commands.WhatsApp = v); }
+    public WhatsAppMode WhatsAppMode { get => _s.Commands.WhatsAppMode; set => Set(_s.Commands.WhatsAppMode, value, v => _s.Commands.WhatsAppMode = v); }
     public bool TypeInWhatsAppChat { get => _s.Commands.TypeInWhatsAppChat; set => Set(_s.Commands.TypeInWhatsAppChat, value, v => _s.Commands.TypeInWhatsAppChat = v); }
     public bool SystemSettings { get => _s.Commands.SystemSettings; set => Set(_s.Commands.SystemSettings, value, v => _s.Commands.SystemSettings = v); }
     public bool Files { get => _s.Commands.Files; set => Set(_s.Commands.Files, value, v => _s.Commands.Files = v); }

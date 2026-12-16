@@ -28,6 +28,8 @@ public readonly record struct DesktopTarget(DesktopWhere Where, int Number = 0);
 public sealed record DesktopIntent(DesktopAction Action, DesktopTarget Target, string? App = null) : Intent;
 /// <summary>"show desktop", "minimize everything": every window out of the way. Said again, the windows come back.</summary>
 public sealed record ShowDesktopIntent : Intent;
+/// <summary>"Open MoonLeap settings": MoonLeap's own settings window (not Windows Settings).</summary>
+public sealed record MoonLeapSettingsIntent : Intent;
 
 /// <summary>Turns a transcript into an intent. More specific patterns (WhatsApp, web search) are tried before app commands.</summary>
 public static partial class IntentParser
@@ -42,6 +44,10 @@ public static partial class IntentParser
     // "send Rahul a WhatsApp message saying I'll be late"
     [GeneratedRegex(@"^" + Send + @"\s+(?<c>.+?)\s+(?:a\s+)?whats\s?app(?:\s+message)?\s+(?:saying|that says|that)\s+(?<m>\S.*)$", Opt)]
     private static partial Regex MessageSaying();
+
+    // "send hi to Rahul on WhatsApp", "text good morning to Mom on whatsapp": the words come first, then "to <name> on WhatsApp".
+    [GeneratedRegex(@"^(?:send|text|message)\s+(?!(?:an?\s+)?(?:whats\s?app\s+)?(?:message|text|msg)\b)(?<m>\S.*?)\s+to\s+(?<c>.+?)\s+(?:on|in|via|using|over)\s+whats\s?app$", Opt)]
+    private static partial Regex SendBodyToOnWhatsApp();
 
     // "call Julian Class", "call Mom on WhatsApp", "video call Mom", "call Mom with video"
     [GeneratedRegex(@"^(?<v>video\s+call|video\s+chat|whats\s?app\s+video\s+call)\s+(?<c>.+?)(?:\s+(?:on|in|via|using|over|through)\s+whats\s?app)?$", Opt)]
@@ -125,6 +131,8 @@ public static partial class IntentParser
     [GeneratedRegex(@"[?!]\s+\S|^(?:\S+\s+){12,}\S+$|^(?:my|your)\b|\b(?:in|on|from|through|across)\s+(?:my|the)\s+(?:e-?mails?|inbox|files?|folders?|computer|pc|laptop|phone|drive|documents|downloads|messages|notes|calendar)\b", Opt)]
     private static partial Regex SearchesSomewhereElse();
 
+    [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay)[,\s]+)?(?:(?:moon\s?leap|moon)[,\s]+(?=(?:please\s+)?(?:open|show|launch|go\s+to|bring\s+up)\b))?(?:(?:please\s+)?(?:open|show|launch|go\s+to|bring\s+up)\s+)?(?:the\s+|your\s+)?(?:moon\s?(?:leap|leaps|lip|lips|leaf|light|lit|lead|leave)|moon)(?:['’]s)?\s+(?:settings|preferences|options)(?:\s+(?:page|window|app))?$|^(?:(?:please\s+)?(?:open|show)\s+)?(?:your|moonleap['’]s)\s+settings$", Opt)]
+    private static partial Regex OwnSettings();
     [GeneratedRegex(@"[\s.,!?;:]+$")] private static partial Regex TrailingPunctuation();
     /// <summary>The recogniser sometimes puts a comma after the verb ("Message, Rien, Class."), which would hide it from every pattern below.</summary>
     [GeneratedRegex(@"^(message|messages|msg|text|messier|messy|massage|send|call|ring|dial|tell|search|google|find|chat|video),\s*", Opt)] private static partial Regex VerbComma();
@@ -135,6 +143,8 @@ public static partial class IntentParser
 
     public static Intent? Parse(string transcript)
     {
+        // Checked before the lead-in is stripped: "moon settings" would otherwise lose "moon" and open Windows Settings.
+        if (OwnSettings().IsMatch(TrailingPunctuation().Replace(Hesitations().Replace(transcript, " ").Trim(), ""))) return new MoonLeapSettingsIntent();
         var raw = TrailingPunctuation().Replace(LeadingPoliteness().Replace(Hesitations().Replace(transcript, " ").Trim(), ""), "").Trim();
         if (raw.Length == 0) return null;
         raw = HeardAsMessage(VerbComma().Replace(raw, "$1 "));
@@ -151,6 +161,7 @@ public static partial class IntentParser
         if (Match(OpenGroup(), raw) is { } g2) return new WhatsAppGroupIntent(Name(g2, "g"), null);
         if (Match(OpenWhatsAppGroup(), raw) is { } g3) return new WhatsAppGroupIntent(Name(g3, "g"), null);
         if (Match(MessageOnWhatsApp(), raw) is { } m1) return new WhatsAppMessageIntent(Name(m1, "c"), Body(m1));
+        if (Match(SendBodyToOnWhatsApp(), raw) is { } m6) return new WhatsAppMessageIntent(Name(m6, "c"), Body(m6));
         if (Match(MessageSaying(), raw) is { } m2) return new WhatsAppMessageIntent(Name(m2, "c"), Body(m2));
         if (Match(MessageSayingBare(), raw) is { } m3) return new WhatsAppMessageIntent(Name(m3, "c"), Body(m3));
         if (Match(MessageTell(), raw) is { } m4) return new WhatsAppMessageIntent(Name(m4, "c"), Body(m4));

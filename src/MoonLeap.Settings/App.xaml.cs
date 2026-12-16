@@ -26,6 +26,8 @@ public partial class App : Application
             _instance = new Mutex(true, MutexName, out var first);
             _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
             if (!first) { _showSignal.Set(); Shutdown(); return; }
+            // Settings may be opened before the host has ever run under the new name: bring the Daxon-era models and settings across first.
+            MoonLeap.Platform.Windows.Settings.LegacyDataMigration.MigrateFromDaxon();
         }
 
         var window = new MainWindow(ArgAfter(args, "--page"));

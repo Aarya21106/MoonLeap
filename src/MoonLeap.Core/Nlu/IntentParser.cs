@@ -157,7 +157,16 @@ public static partial class IntentParser
     [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay|yo)[,\s]+)?(?:(?:moonleap|moon\s+leap|moon)[,\s]+)?(?:(?:please|pls|plz|kindly)[,\s]+)?(?:(?:can|could|would|will) you\s+)?(?:(?:i (?:want|need|would like|wanna|['’]d like) you to|go ahead and|let['’]?s|just)\s+)?(?:(?:please|pls|plz|kindly)[,\s]+)?", Opt)]
     private static partial Regex LeadingPoliteness();
 
-    public static Intent? Parse(string transcript) => KeepQuestion(transcript, ParseWords(transcript));
+    // "message on WhatsApp", "send a message on WhatsApp": nobody named yet. WhatsApp's search opens and MoonLeap waits for the name.
+    [GeneratedRegex(@"^(?:message|msg|text|send\s+(?:an?\s+)?(?:whats\s?app\s+)?(?:message|text|msg))\s+(?:on|in|via|through|using)\s+whats\s?app$", Opt)]
+    private static partial Regex MessageNobodyOnWhatsApp();
+
+    private static readonly HashSet<string> Pronouns = new(StringComparer.OrdinalIgnoreCase) { "me", "us", "you", "him", "her", "them", "it", "myself", "yourself" };
+
+    /// <summary>Whether a "contact" is really a pronoun ("call me when …", "call him back").</summary>
+    private static bool IsPronoun(string contact) => contact.Split(' ', StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } words && Pronouns.Contains(words[0]);
+
+    public static Intent? Parse(string transcript) => KeepQuestion(transcript, ParseWords(transcript, salvage: true));
 
     /// <summary>
     /// The trailing punctuation is stripped before parsing, which would turn "WhatsApp Rahul, are you coming tonight?" into a
@@ -176,7 +185,8 @@ public static partial class IntentParser
         };
     }
 
-    private static Intent? ParseWords(string transcript)
+    /// <param name="salvage">Whether a command after a few words of noise may be read ("yeah so play Believer"). Off for the rest itself, so it is tried once.</param>
+    private static Intent? ParseWords(string transcript, bool salvage)
     {
         // Checked before the lead-in is stripped: "moon settings" would otherwise lose "moon" and open Windows Settings.
         if (OwnSettings().IsMatch(TrailingPunctuation().Replace(Hesitations().Replace(transcript, " ").Trim(), ""))) return new MoonLeapSettingsIntent();
@@ -186,17 +196,20 @@ public static partial class IntentParser
             return new DictateIntent(words);
         var raw = TrailingPunctuation().Replace(LeadingPoliteness().Replace(Hesitations().Replace(transcript, " ").Trim(), ""), "").Trim();
         if (raw.Length == 0) return null;
-        raw = HeardAsMessage(VerbComma().Replace(raw, "$1 "));
+        // Noise: an echoed verb ("open open Spotify") and app names heard in pieces ("go to what's up and ...", "play X on spot if I").
+        raw = NoisyTranscript.RepairAppNames(NoisyTranscript.DedupeVerb(HeardAsMessage(VerbComma().Replace(raw, "$1 "))));
 
         // "Go to WhatsApp and message Tarun ...": the app is named first, then the message command.
         if (ParseViaWhatsApp(raw) is { } via) return via;
+        if (MessageNobodyOnWhatsApp().IsMatch(raw)) return new WhatsAppSearchIntent("");
         if (ParseDesktop(raw) is { } desktop) return desktop;
         if (ParseMedia(raw) is { } media) return media;
         if (ParsePlayMusic(raw) is { } music) return music;
         if (IsShowDesktop(transcript)) return new ShowDesktopIntent();
         if (ParseFiles(raw) is { } files) return files;
-        if (Match(VideoCall(), raw) is { } v1) return new WhatsAppCallIntent(Contact(v1), true);
-        if (Match(VoiceCall(), raw) is { } v2) return new WhatsAppCallIntent(Contact(v2), v2.Groups["v"].Success);
+        // "Call me when you're free" is talk: a pronoun is never somebody to ring.
+        if (Match(VideoCall(), raw) is { } v1 && !IsPronoun(Contact(v1))) return new WhatsAppCallIntent(Contact(v1), true);
+        if (Match(VoiceCall(), raw) is { } v2 && !IsPronoun(Contact(v2))) return new WhatsAppCallIntent(Contact(v2), v2.Groups["v"].Success);
         if (Match(ComposeThenBody(), raw) is { } k0) return new WhatsAppMessageIntent(Contact(k0), Body(k0));
         if (Match(ComposeMessage(), raw) is { } k1)
             return k1.Groups["m"].Success ? new WhatsAppMessageIntent(Contact(k1), Body(k1)) : new WhatsAppComposeIntent(Contact(k1));
@@ -228,11 +241,32 @@ public static partial class IntentParser
 
         if (SystemSettings.FromUtterance(transcript) is { } settings) return new SystemSettingsIntent(settings.Target, settings.Close);
 
-        var app = CommandParser.Parse(transcript);
+        var app = CommandParser.ParseWithoutSalvage(transcript);
         if (app is not null) return new AppIntent(app);
+        if (salvage && Salvage(transcript) is { } rest) return rest;
         // The first word is not a verb: it may be a mumbled one ("Claude display settings"); the interpreter decides which verb fits.
         // Only if the first word sounds at least a little like open, close or quit; "the desktop is messy" is just talking.
         return CommandParser.GuessVerbs(transcript) is [var guess, ..] and var guesses && guesses.Any(g => g.VerbSound >= CommandInterpreter.MinGuessedVerbSound) ? new AppIntent(guess.Command) : null;
+    }
+
+    /// <summary>
+    /// "the okay open Spotify", "and uh message Tarun on WhatsApp that I'm late": background talk before the command. Nothing above read
+    /// the whole utterance, so the rest from the first command verb after a few noise words is read on its own (see
+    /// <see cref="NoisyTranscript.AfterJunk"/>). An app command counts only if it parses as one (not a guessed verb), and never a force close;
+    /// a loose "message Tarun hi" does not count either, since in a chat that is usually talk.
+    /// </summary>
+    private static Intent? Salvage(string transcript)
+    {
+        var said = LeadingPoliteness().Replace(LeadingHesitations().Replace(transcript.Trim(), ""), "").Trim();
+        foreach (var rest in NoisyTranscript.AfterJunk(said))
+        {
+            var intent = ParseWords(rest, salvage: false);
+            // "so text me when you get home" is talk: a message with no clear boundary between name and words is not salvaged.
+            if (intent is null or WhatsAppLooseIntent) continue;
+            if (intent is AppIntent && CommandParser.ParseWithoutSalvage(rest) is not { Verb: not CommandVerb.ForceClose }) continue;
+            return intent;
+        }
+        return null;
     }
 
     /// <summary>"Messier Julian Class" and "massage Mom" are the verb "message" misheard: a first word that sounds like it is read as it.</summary>

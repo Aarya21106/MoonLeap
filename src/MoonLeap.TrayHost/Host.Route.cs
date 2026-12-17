@@ -139,7 +139,7 @@ internal sealed partial class MoonLeapHost
                 break;
 
             case PlayMusicIntent play:
-                await PlayMusicAsync(play);
+                await PlayMusicAsync(play, transcript);
                 break;
 
             case DictateIntent dictate:

@@ -96,9 +96,28 @@ public static partial class CommandParser
     /// <summary>A command names one app, so a long run of words after the verb is ordinary talking, not a command.</summary>
     public const int MaxTargetWords = 6;
 
+    /// <summary>
+    /// The command in the utterance. Noise before it is skipped when the whole does not parse ("yeah so open Chrome"; see
+    /// <see cref="NoisyTranscript.AfterJunk"/>), but a force close must be said cleanly from the start.
+    /// </summary>
     public static ParsedCommand? Parse(string transcript)
     {
-        var text = FixVerb(CollapseRepeats(ApplySelfCorrection(TextNormalizer.Normalize(transcript))));
+        if (ParseText(Prepare(transcript)) is { } command) return command;
+        // The rest is prepared on its own, so its app name is repaired too ("so open spot if I").
+        foreach (var rest in NoisyTranscript.AfterJunk(transcript))
+            if (ParseText(Prepare(rest)) is { } salvaged)
+                return salvaged.Verb == CommandVerb.ForceClose ? null : salvaged;
+        return null;
+    }
+
+    /// <summary>The whole utterance as a command, with no noise skipped. IntentParser uses it, as it skips noise itself.</summary>
+    internal static ParsedCommand? ParseWithoutSalvage(string transcript) => ParseText(Prepare(transcript));
+
+    private static string Prepare(string transcript) =>
+        FixVerb(CollapseRepeats(ApplySelfCorrection(TextNormalizer.Normalize(NoisyTranscript.RepairAppNames(transcript)))));
+
+    private static ParsedCommand? ParseText(string text)
+    {
         if (WindowPhrase(text) is { } windowCommand) return windowCommand;
         if (StateFirst(text) is { } stateCommand) return stateCommand;
         var m = Command().Match(text);

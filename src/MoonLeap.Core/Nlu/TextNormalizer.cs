@@ -11,7 +11,8 @@ public static partial class TextNormalizer
     [GeneratedRegex(@"\b(?:um+|uh+|er+m?|hmm+|ah+)\b")] private static partial Regex Hesitations();
     [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay|yo) )?(?:(?:moonleap|moon leap|moon) )?(?:(?:please|pls|plz|kindly) )?(?:(?:can|could|would|will) you )?(?:(?:i (?:want|need|would like|wanna|d like) you to|go ahead and|lets|just) )?(?:(?:please|pls|plz|kindly) )?")]
     private static partial Regex LeadingPoliteness();
-    [GeneratedRegex(@"(?: (?:please|for me|now|thanks|thank you))+$")] private static partial Regex TrailingPoliteness();
+    /// <summary>Politeness and acknowledgements after the command, often a nearby voice: "open Chrome thank you", "pause the music okay".</summary>
+    [GeneratedRegex(@"(?: (?:please|for me|now|thanks|thank you|yeah|yes|yep|okay|ok))+$")] private static partial Regex TrailingPoliteness();
 
     /// <summary>Lowercase, strip punctuation and fillers, and join spelled-out letters ("v s code" becomes "vs code").</summary>
     public static string Normalize(string text)

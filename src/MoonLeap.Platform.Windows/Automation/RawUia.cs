@@ -190,6 +190,57 @@ internal static unsafe class RawUia
         finally { SysFreeString(bstr); }
     }
 
+    /// <summary>
+    /// Presses the button under <paramref name="window"/> that <paramref name="score"/> rates highest (0 or less: not a candidate; on
+    /// a tie the first in document order wins). Returns its name, or null when none qualified or it could not be pressed.
+    /// </summary>
+    public static string? InvokeBestButton(HWND window, Func<string, int> score)
+    {
+        string? pressed = null;
+        WithControls(window, ControlTypeButton, (array, count) =>
+        {
+            int bestIndex = -1, bestScore = 0;
+            string bestName = "";
+            for (int i = 0; i < count; i++)
+            {
+                var element = Element(array, i);
+                if (element == 0) continue;
+                try
+                {
+                    var name = NameOf(element);
+                    var rating = score(name);
+                    if (rating > bestScore) { bestScore = rating; bestIndex = i; bestName = name; }
+                }
+                finally { Release(element); }
+            }
+            if (bestIndex < 0) return false;
+            var chosen = Element(array, bestIndex);
+            if (chosen == 0) return false;
+            try { if (CallPattern(chosen, PatternInvoke, IidInvokePattern)) pressed = bestName; }
+            finally { Release(chosen); }
+            return true;
+        });
+        return pressed;
+    }
+
+    /// <summary>Whether any button under <paramref name="window"/> has exactly this name.</summary>
+    public static bool HasButton(HWND window, string name)
+    {
+        bool found = false;
+        WithControls(window, ControlTypeButton, (array, count) =>
+        {
+            for (int i = 0; i < count && !found; i++)
+            {
+                var element = Element(array, i);
+                if (element == 0) continue;
+                try { found = NameOf(element) == name; }
+                finally { Release(element); }
+            }
+            return true;
+        });
+        return found;
+    }
+
     /// <summary>The screen rectangle of the first button named <paramref name="name"/> under <paramref name="window"/>, or null.</summary>
     public static RECT? ButtonBounds(HWND window, string name)
     {

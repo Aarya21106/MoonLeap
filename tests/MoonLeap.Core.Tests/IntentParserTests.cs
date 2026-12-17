@@ -97,6 +97,7 @@ public class IntentParserTests
     [Theory]
     [InlineData("send it, bro", Answer.Yes)]   // real transcript
     [InlineData("send it", Answer.Yes)]
+    [InlineData("That's right.", Answer.Yes)]
     [InlineData("don't send", Answer.No)]
     [InlineData("send a message to Mom", Answer.None)]
     public void SendIsAYes(string said, Answer expected) => Assert.Equal(expected, ConfirmationParser.Parse(said));

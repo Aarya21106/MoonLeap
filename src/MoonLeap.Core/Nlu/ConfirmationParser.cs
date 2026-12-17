@@ -20,7 +20,7 @@ public static class ConfirmationParser
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0 || words.Length > 4) return Answer.None;
 
-        if (text is "do it" or "go ahead" or "thats right" or "sounds good" or "please do") return Answer.Yes;
+        if (text is "do it" or "go ahead" or "thats right" or "that right" or "sounds good" or "please do") return Answer.Yes;
         if (words[0] == "send" && (words.Length == 1 || words[1] is "it" or "this" or "that" or "now")) return Answer.Yes; // "send it, bro"
         if (text is "go for it" or "yes please" or "lets go") return Answer.Yes;
         if (text.StartsWith("never mind") || text.StartsWith("not that") || text.StartsWith("do not")) return Answer.No;

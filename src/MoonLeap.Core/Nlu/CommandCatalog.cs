@@ -40,7 +40,7 @@ public static class CommandCatalog
             E(GroupApps, "Music controls", "Presses the media keys, so it works with Spotify, YouTube in the browser and most players. Windows has one play/pause key, so “play” and “pause” both toggle.",
                 ["pause the music", "next song", "previous song", "play some music", "turn it up", "mute"], CommandFeature.Always,
                 ["skip", "resume", "louder", "quieter", "volume up", "volume down"], ["media", "song", "track", "spotify", "audio", "sound"]),
-            E(GroupApps, "Play a song", "Finds the song in Spotify (or on YouTube when you say so, or when Spotify is not installed); press play on the one you want. An installed game or app with that name is opened instead.",
+            E(GroupApps, "Play a song", "Finds the song in Spotify and plays the best match (on YouTube it opens the results, or when Spotify is not installed). Say the artist too if there are several songs with that name. An installed game or app with that name is opened instead.",
                 ["play Believer on Spotify", "open Spotify and play Believer", "play lofi beats on YouTube"], CommandFeature.Always,
                 null, ["music", "song", "spotify", "youtube", "listen"]),
             E(GroupWeb, "Dictate anywhere", "Hold Right Alt, speak, and let go: the words are typed where your cursor is. Or hold Ctrl+Win and say “type …”. Say “new line”, “comma”, “full stop”; “send it” presses Enter and “scratch that” removes what was just typed. Never types into password boxes.",

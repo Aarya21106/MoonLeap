@@ -32,9 +32,16 @@ internal sealed partial class MoonLeapHost
         notch.Show(NotchKind.Success, title);
     }
 
-    async Task PlayMusicAsync(PlayMusicIntent play)
+    // Said words that make "play X" clearly about music; without one (and without naming the app) nothing starts on its own.
+    static readonly string[] MusicWords = ["song", "songs", "music", "track", "spotify", "album", "playlist"];
+
+    async Task PlayMusicAsync(PlayMusicIntent play, string transcript)
     {
         var query = play.Query.Trim();
+        bool saidMusic = play.App is not null
+            || transcript.Split([' ', ',', '.', '!', '?'], StringSplitOptions.RemoveEmptyEntries).Any(w => MusicWords.Contains(w.ToLowerInvariant()));
+        // "Let's play football tomorrow?" in an open chat is something to say, not a song to start.
+        if (!saidMusic && await TryTypeInChatAsync(transcript)) return;
         // "play Valorant", "play store": an installed app or game by that name is opened, not searched for as a song.
         if (play.App is null && query.Length > 0
             && AppMatcher.Rank(query, catalog.Apps).FirstOrDefault() is { } best && best.Score >= CommandInterpreter.ExecuteThreshold)
@@ -76,11 +83,13 @@ internal sealed partial class MoonLeapHost
             return;
         }
 
-        // Spotify's own link opens its search for the song; picking and pressing play on the result is left to the user until
-        // MoonLeap can see the screen (a later phase), so nothing unexpected starts playing.
-        Console.WriteLine($"  -> Spotify search: \"{query}\"");
+        // Spotify's own search for the song, then its "Play <title>" button for the best match, pressed through UI Automation.
+        Console.WriteLine($"  -> Spotify: play \"{query}\"");
         if (dry) return;
-        Process.Start(new ProcessStartInfo("spotify:search:" + Uri.EscapeDataString(query)) { UseShellExecute = true })?.Dispose();
-        notch.Show(NotchKind.Success, $"“{NotchPolicy.TailForDisplay(query, 24)}” in Spotify", "Press play on the song you want");
+        notch.Show(NotchKind.Working, "Spotify", $"Finding “{NotchPolicy.TailForDisplay(query, 26)}”");
+        var played = await SpotifyPlayer.PlayAsync(query, autoPlay: saidMusic);
+        Console.WriteLine($"  {played.Detail}{(played.Title is null ? "" : $": {played.Title}")}");
+        if (played.Played) notch.Show(NotchKind.Success, played.Detail, played.Title ?? query);
+        else notch.Show(saidMusic ? NotchKind.Warning : NotchKind.Success, played.Detail, "Press play on the one you want");
     }
 }

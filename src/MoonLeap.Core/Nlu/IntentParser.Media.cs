@@ -28,6 +28,12 @@ public static partial class IntentParser
     [GeneratedRegex(@"^(?:un)?mute(?:\s+(?:it|the\s+(?:sound|audio|volume|music|computer|pc|laptop)|sound|audio|volume|music))?$")]
     private static partial Regex MediaMute();
 
+    /// <summary>"paws the music", "pores the song": pause misheard, read as it only before the music.</summary>
+    [GeneratedRegex(@"^(?:paws|pores|pours)\s+(?=" + MusicThing + "$)")] private static partial Regex HeardAsPause();
+
+    /// <summary>"play Believer on Spotify yeah": an acknowledgement after the app named last is not part of the song.</summary>
+    private const string TrailingAck = @"(?:[\s,.!]+(?:yeah|yes|okay|ok|please|thanks|thank\s+you|now))*";
+
     private const string PlayerApp = @"(?<app>spotify|you\s?tube(?:\s+music)?)";
 
     // "open Spotify and play Believer", "go to YouTube, then play lofi beats"
@@ -39,7 +45,7 @@ public static partial class IntentParser
     private static partial Regex OnPlayerPlay();
 
     // "play Believer on Spotify", "play Believer by Imagine Dragons on YouTube"
-    [GeneratedRegex(@"^play\s+(?<q>\S.*?)\s+(?:on|in|using|with|from|via)\s+" + PlayerApp + @"$", Opt)]
+    [GeneratedRegex(@"^play\s+(?<q>\S.*?)\s+(?:on|in|using|with|from|via)\s+" + PlayerApp + TrailingAck + @"$", Opt)]
     private static partial Regex PlayOnPlayer();
 
     // "play Believer", "play the song Believer", "play me some lofi beats"
@@ -55,7 +61,7 @@ public static partial class IntentParser
 
     private static MediaIntent? ParseMedia(string raw)
     {
-        var n = TextNormalizer.Normalize(raw);
+        var n = HeardAsPause().Replace(TextNormalizer.Normalize(raw), "pause ");
         if (n.Length == 0) return null;
         if (MediaPlayPause().IsMatch(n)) return new MediaIntent(MediaAction.PlayPause);
         if (MediaPause().IsMatch(n)) return new MediaIntent(MediaAction.Pause);

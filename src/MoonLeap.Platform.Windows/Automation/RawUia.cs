@@ -18,14 +18,14 @@ internal static unsafe class RawUia
 
     private const int PropertyControlType = 30003, PropertyName = 30005;
     private const int PatternInvoke = 10000, PatternSelectionItem = 10010;
-    private const int ControlTypeTabItem = 50019, ControlTypeButton = 50000;
+    private const int ControlTypeTabItem = 50019, ControlTypeButton = 50000, ControlTypeEdit = 50004;
     private const int TreeScopeDescendants = 4;
     private const ushort VtI4 = 3, VtBstr = 8;
 
     // IUIAutomation
-    private const int SlotElementFromHandle = 6, SlotCreatePropertyCondition = 23, SlotCreateAndCondition = 25;
+    private const int SlotElementFromHandle = 6, SlotGetFocusedElement = 8, SlotCreatePropertyCondition = 23, SlotCreateAndCondition = 25;
     // IUIAutomationElement
-    private const int SlotFindFirst = 5, SlotFindAll = 6, SlotGetCurrentPatternAs = 14, SlotCurrentName = 23;
+    private const int SlotControlType = 21, SlotSetFocus = 3, SlotFindFirst = 5, SlotFindAll = 6, SlotGetCurrentPatternAs = 14, SlotCurrentName = 23;
     // IUIAutomationElementArray
     private const int SlotLength = 3, SlotGetElement = 4;
     // IUIAutomationSelectionItemPattern.Select and IUIAutomationInvokePattern.Invoke are both slot 3.
@@ -85,14 +85,79 @@ internal static unsafe class RawUia
         finally { Release(button); Release(both); Release(isButton); Release(byName); Release(root); }
     });
 
-    private static bool WithTabs(HWND window, Func<nint, int, bool> use) => WithUia(ui =>
+    /// <summary>The names of the edit boxes under <paramref name="window"/>, page content included ("Search or start a new chat", "Type a message to Dad").</summary>
+    public static List<string> EditNames(HWND window)
+    {
+        var names = new List<string>();
+        WithEdits(window, (array, count) =>
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var element = Element(array, i);
+                if (element == 0) continue;
+                names.Add(NameOf(element));
+                Release(element);
+            }
+            return true;
+        });
+        return names;
+    }
+
+    /// <summary>Puts the keyboard focus in the edit box named exactly <paramref name="name"/>. True if it was found and focused.</summary>
+    public static bool FocusEdit(HWND window, string name) => FocusEdit(window, n => n == name);
+
+    /// <summary>Puts the keyboard focus in the first edit box whose name matches. True if one was found and focused.</summary>
+    public static bool FocusEdit(HWND window, Func<string, bool> matches) => WithEdits(window, (array, count) =>
+    {
+        for (int i = 0; i < count; i++)
+        {
+            var element = Element(array, i);
+            if (element == 0) continue;
+            try
+            {
+                if (matches(NameOf(element)))
+                    return ((delegate* unmanaged[Stdcall]<nint, int>)Slot(element, SlotSetFocus))(element) >= 0;
+            }
+            finally { Release(element); }
+        }
+        return false;
+    });
+
+    /// <summary>The name of the element that has the keyboard focus, or "" if none can be read.</summary>
+    public static string FocusedName() => Focused().Name;
+
+    /// <summary>The element with the keyboard focus: its name, and whether it is an edit box. ("", false) if it cannot be read.</summary>
+    public static (string Name, bool IsEdit) Focused()
+    {
+        (string, bool) result = ("", false);
+        WithUia(ui =>
+        {
+            nint element;
+            if (((delegate* unmanaged[Stdcall]<nint, nint*, int>)Slot(ui, SlotGetFocusedElement))(ui, &element) < 0 || element == 0) return false;
+            try
+            {
+                int type;
+                bool edit = ((delegate* unmanaged[Stdcall]<nint, int*, int>)Slot(element, SlotControlType))(element, &type) >= 0 && type == ControlTypeEdit;
+                result = (NameOf(element), edit);
+                return true;
+            }
+            finally { Release(element); }
+        });
+        return result;
+    }
+
+    private static bool WithEdits(HWND window, Func<nint, int, bool> use) => WithControls(window, ControlTypeEdit, use);
+
+    private static bool WithTabs(HWND window, Func<nint, int, bool> use) => WithControls(window, ControlTypeTabItem, use);
+
+    private static bool WithControls(HWND window, int controlType, Func<nint, int, bool> use) => WithUia(ui =>
     {
         var root = ElementFromHandle(ui, window);
         if (root == 0) return false;
         nint isTab = 0, array = 0;
         try
         {
-            isTab = IntCondition(ui, PropertyControlType, ControlTypeTabItem);
+            isTab = IntCondition(ui, PropertyControlType, controlType);
             if (isTab == 0) return false;
             if (((delegate* unmanaged[Stdcall]<nint, int, nint, nint*, int>)Slot(root, SlotFindAll))(root, TreeScopeDescendants, isTab, &array) < 0 || array == 0) return false;
             int count;

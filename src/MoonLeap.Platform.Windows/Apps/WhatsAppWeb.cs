@@ -12,12 +12,14 @@ namespace MoonLeap.Platform.Windows.Apps;
 /// An open WhatsApp tab is reused: WhatsApp Web open in two tabs makes one of them ask "Use here?".
 /// A WhatsApp tab hidden behind other tabs is found with Chrome's own tab search (Ctrl+Shift+A), so a second WhatsApp tab is
 /// opened only when none exists (a second one would only say "WhatsApp is open in another window").
-/// Limit until the browser bridge (plan phase 8) can read the page: the open chat is not checked by name (the question is asked
-/// with the chat on screen).
+/// Keys are typed only after UI Automation confirms which box has the focus: the chat search box ("Search or start a new chat") or
+/// the open chat's message box ("Type a message to Dad"), whose name also tells which chat is open. English WhatsApp names only.
 /// </summary>
 public static class WhatsAppWeb
 {
     private const string Home = "https://web.whatsapp.com/";
+    private const string SearchBox = "Search or start a new chat";
+    private const string MessageBoxPrefix = "Type a message to ";
     private static DateTime openedAt = DateTime.MinValue;
 
     /// <summary>The window in front is Chrome showing WhatsApp Web.</summary>
@@ -101,8 +103,8 @@ public static class WhatsAppWeb
         if (!await BringForwardAsync()) return false;
         // Navigate the WhatsApp tab itself (Ctrl+L, the address, Enter) instead of opening a second WhatsApp tab.
         KeyboardInjector.CtrlPlus('l');
-        await Task.Delay(150);
-        if (!IsFocused) return false;
+        await Task.Delay(200);
+        if (!IsFocused || RawUia.FocusedName() != "Address and search bar") return false; // only ever type the link into the address bar
         KeyboardInjector.TypeText(url);
         KeyboardInjector.Enter();
         // The page reloads and opens the chat: wait for the title to come back, then for the chat.
@@ -112,45 +114,73 @@ public static class WhatsAppWeb
         return IsFocused;
     }
 
-    /// <summary>Puts the words in WhatsApp Web's chat search (Ctrl+Alt+/).</summary>
+    /// <summary>Puts the words in WhatsApp Web's chat search box. Nothing is typed unless that box really has the focus.</summary>
     public static async Task<bool> SearchAsync(string query)
     {
         if (!await BringForwardAsync()) return false;
-        KeyboardInjector.CtrlAltSlash();
-        await Task.Delay(300);
-        if (!IsFocused) return false;
+        var window = PInvoke.GetForegroundWindow();
+        // The search box is named after its placeholder, so it loses its name while it holds text: then it is the unnamed edit box.
+        if (!RawUia.FocusEdit(window, SearchBox) && !RawUia.FocusEdit(window, n => n.Length == 0)) return false;
+        await Task.Delay(200);
+        if (!IsFocused || !SearchBoxHasFocus()) return false;
+        KeyboardInjector.CtrlPlus('a'); // replace an earlier search instead of adding to it
         KeyboardInjector.TypeText(query);
         return true;
     }
 
-    /// <summary>Search for the name, open the top result, and type the draft (if any) into its box. Nothing is sent.</summary>
+    /// <summary>Search for the name, open the top result, and type the draft (if any) into its message box. Nothing is sent.</summary>
     public static async Task<bool> OpenByNameAsync(string name, string? draft = null)
     {
         if (!await SearchAsync(name)) return false;
         await Task.Delay(1200); // let the results appear
-        if (!IsFocused) return false;
+        if (!IsFocused || !SearchBoxHasFocus()) return false;
         KeyboardInjector.Enter(); // opens the top result; it does not send anything
-        if (string.IsNullOrEmpty(draft)) return true;
-        await Task.Delay(1000);
-        if (!IsFocused) return false;
-        KeyboardInjector.TypeText(draft);
-        return true;
+        for (int i = 0; i < 20 && OpenChatName() is null; i++) await Task.Delay(100);
+        if (OpenChatName() is null) return false;
+        return string.IsNullOrEmpty(draft) || await TypeDraftAsync(draft);
     }
 
-    /// <summary>Types into the open chat's box. Not sent.</summary>
+    /// <summary>The focus is in the chat search box: an edit box named after the placeholder, or unnamed because it holds text. Never the message box.</summary>
+    private static bool SearchBoxHasFocus()
+    {
+        var (name, isEdit) = RawUia.Focused();
+        return isEdit && (name == SearchBox || name.Length == 0);
+    }
+
+    /// <summary>The chat whose message box has the focus ("Dad" from "Type a message to Dad"), or null when no message box has it.</summary>
+    public static string? OpenChatName()
+    {
+        if (!IsFocused) return null;
+        var focused = RawUia.FocusedName();
+        return focused.StartsWith(MessageBoxPrefix, StringComparison.Ordinal) ? focused[MessageBoxPrefix.Length..].Trim() : null;
+    }
+
+    /// <summary>Types into the open chat's message box. Not sent. False if no chat is open.</summary>
     public static async Task<bool> TypeDraftAsync(string text)
     {
-        if (!await BringForwardAsync()) return false;
+        if (!await FocusMessageBoxAsync()) return false;
         KeyboardInjector.TypeText(text);
         return true;
     }
 
-    /// <summary>Presses Enter in WhatsApp Web to send the drafted message. Only after the user said yes.</summary>
+    /// <summary>Presses Enter in the open chat's message box to send the draft. Only after the user said yes.</summary>
     public static async Task<bool> SendDraftAsync()
     {
-        if (!await BringForwardAsync()) return false;
+        if (!await FocusMessageBoxAsync()) return false;
         KeyboardInjector.Enter();
         return true;
+    }
+
+    /// <summary>Brings WhatsApp Web forward and makes sure the open chat's message box has the focus.</summary>
+    private static async Task<bool> FocusMessageBoxAsync()
+    {
+        if (!await BringForwardAsync()) return false;
+        if (OpenChatName() is not null) return true;
+        var window = PInvoke.GetForegroundWindow();
+        var box = RawUia.EditNames(window).FirstOrDefault(n => n.StartsWith(MessageBoxPrefix, StringComparison.Ordinal));
+        if (box is null || !RawUia.FocusEdit(window, box)) return false;
+        await Task.Delay(150);
+        return OpenChatName() is not null;
     }
 
     /// <summary>Every WhatsApp Web tab in Chrome's tab strips: its window, its position in <see cref="RawUia.TabNames"/>, and its name.</summary>

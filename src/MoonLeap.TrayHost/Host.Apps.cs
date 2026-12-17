@@ -5,6 +5,7 @@ using MoonLeap.Core.Audio;
 using MoonLeap.Core.Input;
 using MoonLeap.Core.Models;
 using MoonLeap.Core.Nlu;
+using MoonLeap.Core.Safety;
 using MoonLeap.Core.Settings;
 using MoonLeap.Core.Ui;
 using MoonLeap.Platform.Windows.Apps;
@@ -123,10 +124,23 @@ internal sealed partial class MoonLeapHost
 
     async Task ExecuteAsync(CommandVerb verb, IReadOnlyList<AppEntry> apps, CommandVerb? then = null)
     {
-        if (dry) { Console.WriteLine($"  (dry run) would {verb}: {string.Join(", ", apps.Select(a => a.DisplayName))}"); return; }
+        if (dry)
+        {
+            Console.WriteLine($"  (dry run) would {verb}: {string.Join(", ", apps.Select(a => a.DisplayName))}");
+            foreach (var app in apps)
+                Console.WriteLine($"  (dry run) safety gate for {app.DisplayName}: {Describe(SafetyGate.Evaluate(new(SafetyGate.KindOf(verb), app.Id, Name: app.DisplayName)))}");
+            return;
+        }
         foreach (var app in apps)
         {
             if (SystemSettings.FromEntry(app) is { } tool) { await ExecuteSettingsAsync(tool, verb != CommandVerb.Open); continue; }
+            // Refusals happen here, before anything starts; questions are asked at the step that needs them (force close, administrator).
+            if (SafetyGate.Evaluate(new(SafetyGate.KindOf(verb), app.Id, Name: app.DisplayName)) is { Denied: true } refused)
+            {
+                Console.WriteLine($"  Refused: {refused.Reason}");
+                notch.Show(NotchKind.Warning, "Not allowed", NotchPolicy.TailForDisplay(refused.Reason, 44));
+                continue;
+            }
             if (Cfg().Privacy.RememberUsage) usage.Record(app.DisplayName); // remembered as a hint for which app a mishearing probably meant
             switch (verb)
             {
@@ -227,7 +241,7 @@ internal sealed partial class MoonLeapHost
                             Console.WriteLine($"  quit {app.DisplayName}");
                             notch.Show(NotchKind.Success, "Quit", app.DisplayName);
                         }
-                        else if (await AskAsync($"{app.DisplayName} still has {alive} background process(es). Force end them?"))
+                        else if (await PassGateAsync(new(ActionKind.EndBackground, app.Id, Name: app.DisplayName), $"{app.DisplayName} still has {alive} background process(es). Force end them?"))
                             await ForceEndAsync(app);
                     }
                     else
@@ -238,7 +252,7 @@ internal sealed partial class MoonLeapHost
                     break;
                 }
                 case CommandVerb.ForceClose:
-                    if (await AskAsync($"force close {app.DisplayName}? Unsaved work will be lost."))
+                    if (await PassGateAsync(new(ActionKind.ForceClose, app.Id, Name: app.DisplayName), $"force close {app.DisplayName}? Unsaved work will be lost."))
                         await ForceEndAsync(app);
                     break;
                 case CommandVerb.Maximize:
@@ -355,7 +369,8 @@ internal sealed partial class MoonLeapHost
     /// <summary>An app refused to be closed because it runs as administrator: ask, then close it through a one-shot elevated copy of MoonLeap.</summary>
     async Task CloseAsAdministratorAsync(string name, params string[] helperArgs)
     {
-        if (!await AskAsync($"{name} runs as administrator. Close it as administrator? Windows will ask you to approve.")) return;
+        var target = helperArgs.Length > 1 ? helperArgs[1] : name; // the app id or process name the helper will act on
+        if (!await PassGateAsync(new(ActionKind.CloseAsAdministrator, target, Name: name), $"{name} runs as administrator. Close it as administrator? Windows will ask you to approve.")) return;
         notch.Show(NotchKind.Working, "Waiting for Windows", "Approve the administrator prompt");
         var outcome = await Task.Run(() => ElevatedHelper.Run(helperArgs));
         switch (outcome)

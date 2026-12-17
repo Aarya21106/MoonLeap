@@ -5,6 +5,7 @@ using MoonLeap.Core.Audio;
 using MoonLeap.Core.Input;
 using MoonLeap.Core.Models;
 using MoonLeap.Core.Nlu;
+using MoonLeap.Core.Safety;
 using MoonLeap.Core.Settings;
 using MoonLeap.Core.Ui;
 using MoonLeap.Platform.Windows.Apps;
@@ -80,8 +81,14 @@ internal sealed partial class MoonLeapHost
     /// <summary>The message is already in WhatsApp's box. Ask, and press Enter there only on a yes.</summary>
     async Task ConfirmAndSendAsync(AppEntry whatsApp, string who, string text)
     {
+        // WhatsApp Web names the open chat in its message box: ask about the chat that is really open, not the name that was said.
+        if (IsWeb(whatsApp) && WhatsAppWeb.OpenChatName() is { } open)
+        {
+            if (!string.Equals(open, who, StringComparison.OrdinalIgnoreCase)) Console.WriteLine($"  The chat that opened is \"{open}\" (you said \"{who}\").");
+            who = open;
+        }
         Console.WriteLine($"  Message is typed in WhatsApp: \"{text}\"");
-        if (!await AskAsync($"send this message to {who}?", sticky: true))
+        if (!await PassGateAsync(new(ActionKind.SendMessage, who), $"send this message to {who}?", sticky: true))
         {
             Console.WriteLine("  Not sent. The message is still in the box.");
             notch.Show(NotchKind.Idle);
@@ -226,7 +233,7 @@ internal sealed partial class MoonLeapHost
             return;
         }
 
-        if (!await AskAsync($"{kind} {chat ?? who} on WhatsApp?", sticky: true))
+        if (!await PassGateAsync(new(ActionKind.PlaceCall, chat ?? who), $"{kind} {chat ?? who} on WhatsApp?", sticky: true))
         {
             Console.WriteLine("  Call cancelled.");
             notch.Show(NotchKind.Idle);

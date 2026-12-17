@@ -2,7 +2,7 @@
 
 This document teaches you the whole project, from "what is it" down to "which Win32 call does what". It is based on reading the actual source, the docs (`docs/FINDINGS.md`, `docs/architecture.md`, `docs/models.md`, `REQUIREMENTS.md`, `CHANGELOG.md`), the installer and CI files, and the git history. Where a statement comes from a specific file, the file is named so you can open it and check.
 
-Numbers in this file (line counts, test count) were last measured on 2026-12-16, on commit `f781b01` plus the uncommitted Phase 0 host split. Section 28 describes where the project is heading (the agent plan), and this file is updated at the end of every phase.
+Numbers in this file (line counts, test count) were last measured on 2026-12-17, on branch `phase-1-safety-gate` (Phase 0 host split pushed, plus the uncommitted Phase 1 `SafetyGate`). Section 28 describes where the project is heading (the agent plan), and this file is updated at the end of every phase.
 
 ---
 
@@ -117,7 +117,7 @@ D:\MoonLeap
 │   └── MoonLeap.Settings/            The WPF settings app (separate process).
 │
 ├── tests/
-│   └── MoonLeap.Core.Tests/      xUnit tests (759 pass, no mic or model needed).
+│   └── MoonLeap.Core.Tests/      xUnit tests (881 pass, no mic or model needed).
 │
 ├── tools/                     Developer tools (not shipped to users)
 │   ├── MoonLeap.Eval/                Compare speech models / settings on recordings.
@@ -163,6 +163,7 @@ You will also see `bin/` and `obj/` folders inside each project. Those are **bui
 | `Ui/` | `NotchDirector` (decides what the notch shows when many things want it), `NotchStatus`/`NotchKind`, `NotchPolicy`. |
 | `Contacts/` | `VcfParser` — reads phone-contact `.vcf` files for WhatsApp. |
 | `Speech/` | `GroqApi` — the request/response shapes for the cloud engine. |
+| `Safety/` | `SafetyGate` — the pure Allow / Confirm / Deny check every risky action passes (`ActionRecord`, `ActionKind`, `GateVerdict`). See §16. |
 
 `MoonLeap.Core` references **nothing** (not even other MoonLeap projects). This is the bottom of the dependency pyramid.
 
@@ -194,7 +195,7 @@ Target `net10.0-windows`, uses **CsWin32** (a source generator that creates Win3
 
 ### 3.4 `src/MoonLeap.TrayHost` — the always-on program
 
-`Program.cs` is now a short entry point: it handles the command-line modes and the single-instance check, then runs **`MoonLeapHost`**, the conductor. Until 2026-12-16 all of that was one 1,612-line top-level `Program.cs`. It is now split by stage into partial files: `Host.cs` (shared state, start-up, the hotkey loop), `Host.Hear.cs` (speech to text, live preview), `Host.Route.cs` (`HandleAsync`, the command queue), `Host.Apps.cs` (`ExecuteAsync`, windows, force close, admin fallback), `Host.Desktops.cs`, `Host.Files.cs`, `Host.WhatsApp.cs` and `Host.Ask.cs` (`AskAsync`, answers, dictation). `ParentConsole.cs` is a small helper (§18.4). `MoonLeap.TrayHost.csproj` is where **Native AOT** is switched on.
+`Program.cs` is now a short entry point: it handles the command-line modes and the single-instance check, then runs **`MoonLeapHost`**, the conductor. Until 2026-12-16 all of that was one 1,612-line top-level `Program.cs`. It is now split by stage into partial files: `Host.cs` (shared state, start-up, the hotkey loop), `Host.Hear.cs` (speech to text, live preview), `Host.Route.cs` (`HandleAsync`, the command queue), `Host.Apps.cs` (`ExecuteAsync`, windows, force close, admin fallback), `Host.Desktops.cs`, `Host.Files.cs`, `Host.WhatsApp.cs`, `Host.Ask.cs` (`AskAsync`, answers, dictation) and `Host.Safety.cs` (`PassGateAsync`, which runs an action through `SafetyGate`, §16). `ParentConsole.cs` is a small helper (§18.4). `MoonLeap.TrayHost.csproj` is where **Native AOT** is switched on.
 
 ### 3.5 `src/MoonLeap.Settings` — the settings app
 
@@ -478,7 +479,7 @@ Reads File Explorer's own window list to know "the folder in front" and the sele
 
 - `ChromeSearch` opens a search URL in Chrome specifically.
 - WhatsApp has no official personal API, so MoonLeap uses the **`whatsapp://send?phone=…&text=…`** URI to *pre-fill* a message and then **sends only after you say yes** (or press Y). `WhatsAppBridge` can also type into the search box and (in `.Call`) start voice/video calls via UI automation, only when WhatsApp is the foreground window.
-- **WhatsApp Web.** Settings → Commands → **Use WhatsApp in**: *Automatic* (a WhatsApp Web tab already open in Chrome is used; otherwise the desktop app; WhatsApp Web if no app is installed), *Desktop app*, or *WhatsApp Web (Chrome)* (`CommandSettings.WhatsAppMode`). In web mode `WhatsAppWeb` (Platform.Windows) brings forward the WhatsApp Web tab you already have open: it reads Chrome's tab strips through UI Automation (`Automation/RawUia.cs`, raw vtable calls because the AOT host has .NET's built-in COM switched off), prefers a tab showing unread counts such as "(112) WhatsApp", selects it and brings its window forward. A tab that says "WhatsApp is open in another window" gets its **Use here** button pressed. `MoonLeap.TrayHost --whatsapp-tabs` lists the WhatsApp tabs it can see without touching anything. Only when there is none does it open https://web.whatsapp.com/ (a second WhatsApp tab would only say "WhatsApp is open in another window"), and never a second time within 30 seconds, opens a saved number with `web.whatsapp.com/send?phone=…&text=…`, and finds a name with WhatsApp Web's search shortcut **Ctrl+Alt+/** then Enter on the top result. The host's `Wa*` helpers (`Host.WhatsApp.cs`) send each step to the app or to the web. Sending still waits for your yes. Calls are app-only: in web mode MoonLeap says "Calls need the WhatsApp app".
+- **WhatsApp Web.** Settings → Commands → **Use WhatsApp in**: *Automatic* (a WhatsApp Web tab already open in Chrome is used; otherwise the desktop app; WhatsApp Web if no app is installed), *Desktop app*, or *WhatsApp Web (Chrome)* (`CommandSettings.WhatsAppMode`). In web mode `WhatsAppWeb` (Platform.Windows) brings forward the WhatsApp Web tab you already have open: it reads Chrome's tab strips through UI Automation (`Automation/RawUia.cs`, raw vtable calls because the AOT host has .NET's built-in COM switched off), prefers a tab showing unread counts such as "(112) WhatsApp", selects it and brings its window forward. A tab that says "WhatsApp is open in another window" gets its **Use here** button pressed. `MoonLeap.TrayHost --whatsapp-tabs` lists the WhatsApp tabs it can see without touching anything. Only when there is none does it open https://web.whatsapp.com/ (a second WhatsApp tab would only say "WhatsApp is open in another window"), and never a second time within 30 seconds, opens a saved number with `web.whatsapp.com/send?phone=…&text=…`, and finds a name by putting the focus in WhatsApp's search box through UI Automation, then Enter on the top result. **Keys are typed only after UI Automation confirms which box has the focus** (the search box, or the open chat's message box "Type a message to Dad"), so a search can never land in a chat; the message box's name also tells which chat really opened, and the yes/no question names that chat. (The keyboard shortcut Ctrl+Alt+/ was tried first and did not focus the search on 2026-12-17: the words went into the open chat's box instead, unsent.) The host's `Wa*` helpers (`Host.WhatsApp.cs`) send each step to the app or to the web. Sending still waits for your yes. Calls are app-only: in web mode MoonLeap says "Calls need the WhatsApp app".
 - Contact names come from `contacts.json` or `--import-contacts file.vcf` (`VcfParser` → `ContactStore`), matched by sound via `ContactResolver`.
 
 ### 10.7 Voice confirmation — `AskAsync`
@@ -613,6 +614,29 @@ From `docs/FINDINGS.md` §5 ("do not weaken") and the code:
 - **Cloud key** is DPAPI-encrypted, per-Windows-account.
 - **`AliasPolicy`** stops nonsense nicknames ("it", verbs) from being learned.
 
+### 16.1 The `SafetyGate` (Phase 1, 2026-12-17)
+
+`src/MoonLeap.Core/Safety/SafetyGate.cs` is a pure class (no Windows calls): `SafetyGate.Evaluate(ActionRecord) -> GateVerdict`, where the verdict is **Allow**, **Confirm** or **Deny** plus a reason. An `ActionRecord` holds `Kind`, `Target`, `Detail`, `Origin` (Reflex / Agent / Skill / Remote), `Mode` (DryRun / Drive / Background), `TargetIsPassword` and `Name`. `ActionKind` covers OpenApp, CloseApp, QuitApp, EndBackground, ForceClose, CloseAsAdministrator, WindowChange, VirtualDesktop, OpenPlace, CreateFileOrFolder, DeleteFile, SendMessage, PlaceCall, TypeText, PressKeys, Click and ReadField. Helpers: `KindOf(CommandVerb)`, `IsProtected`, `NeverForceEnd`, `IsRisky`.
+
+| Action | Verdict |
+| --- | --- |
+| Blank/null target, unknown enum value | **Deny** (fail closed) |
+| Type / read / click / press on a password field | **Deny** |
+| `DeleteFile` | **Deny**, always |
+| Force close / end background | **Deny** for Windows processes (explorer, dwm, csrss, winlogon, lsass, svchost, … and MoonLeap itself), File Explorer windows (`explorerwin:`) and `SharedProcesses` (node, git, python, …); otherwise **Confirm** |
+| Close / quit | **Deny** for protected Windows processes; **Allow** from the reflex layer (closing File Explorer windows stays allowed); **Confirm** from Agent / Skill / Remote |
+| Close as administrator | **Confirm** (**Deny** if protected) |
+| Send message, place call | **Confirm** |
+| Shift+Delete and system shortcuts (Win key, Ctrl+Alt+Del, Ctrl+Shift+Esc, Alt+F4, Alt+Tab) | **Confirm** in Drive, **Deny** in Background |
+| Agent click on a risky label (send, pay, buy, order, delete, submit, sign in, install, allow, call, …; whole words only) | **Confirm** |
+| Create file or folder, not from the reflex layer | **Confirm** |
+
+**Wiring in the tray host.** `Host.Safety.cs` adds `PassGateAsync(action, question)`: Deny prints "Refused: …" in the console and shows "Not allowed" in the notch; Confirm asks through `AskAsync` (§10.7); Allow goes ahead. It guards force close, end background processes, close as administrator, WhatsApp send and WhatsApp call. `ExecuteAsync` refuses denied app commands before anything starts, and dry runs print `(dry run) safety gate for X: allow / ask first (...) / refuse (...)`.
+
+**Behaviour change:** "force close file explorer" is now refused up front (before, it asked first and then said it couldn't).
+
+**Live checks (2026-12-17, real console, answers typed as keystrokes):** "force close notepad" + N: not closed; + Y: "force closed Notepad", process gone. "open notepad then force close notepad" + Y: opened, asked, closed, gone after 2 s. "force close file explorer": "Refused: …" with no question, explorer still running. In typed mode with no console, a question answers "no" by itself (fail closed); by design there is no auto-yes switch.
+
 ---
 
 ## 17. Data stored on your PC
@@ -689,7 +713,7 @@ A running `MoonLeap.TrayHost.exe` **locks its own exe**, so rebuilding while it 
 
 ## 19. Tests
 
-`tests/MoonLeap.Core.Tests` — **xUnit**, **759 tests, all passing** (verified 2026-12-16: "Passed! Failed: 0, Passed: 759, Duration: 1 s"). They need no microphone, speech model or Windows UI because they test `MoonLeap.Core` only.
+`tests/MoonLeap.Core.Tests` — **xUnit**, **881 tests, all passing** (verified 2026-12-17; 759 before Phase 1 added 122 `SafetyGateTests`). They need no microphone, speech model or Windows UI because they test `MoonLeap.Core` only.
 
 | Test file(s) | What they protect |
 | --- | --- |
@@ -698,6 +722,7 @@ A running `MoonLeap.TrayHost.exe` **locks its own exe**, so rebuilding while it 
 | `IntentParserTests` (408 lines), `CommandInterpreterTests`, `CommandSearchTests`, `ResolverRegressionTests`, `ContactRecognitionTests`, `ShortTalkTests` | Parsing and resolution. |
 | `SoundMatcherTests`, `AdaptationTests` | Phonetic matching, usage/alias learning. |
 | `SafetyTests`, `CloseResolutionTests` | Safety rules (never kill shared processes, etc.). |
+| `SafetyGateTests` (122 cases) | Every `SafetyGate` rule (§16): fail closed, password fields, protected processes, keys, risky click labels. |
 | `WindowAndDesktopTests` (592 lines) | Window/desktop command parsing. |
 | `NotchDirectorTests`, `NotchPolicyTests` | What the notch shows when. |
 | `SettingsTests`, `ModelLocationsTests`, `HotwordBuilderTests`, `VcfParserTests` | Settings clamping, model discovery, etc. |
@@ -786,8 +811,9 @@ To release: push a tag like `v0.1.0`; the workflow does the rest.
 | 12-16 | (uncommitted) | **Phase 0 of the agent plan:** `Program.cs` split into the `MoonLeapHost` partial class (§3.4) with no change in behaviour; `THIRD_PARTY_NOTICES.md` added; the agent-mode safety rule written into FINDINGS §5. |
 | 12-16 | (uncommitted) | **Fixes from your first Phase 0 test:** "open Notepad then force close Notepad" said "Not found" because it was read as one app name: added `CommandSequence` (§9.4). New voice command "open MoonLeap settings". WhatsApp Web mode (§10.6) and the phrasing "send hi to Rahul on WhatsApp". "Open MoonLeap settings" also accepts the usual mishearings ("Moonlight", "moon lip", "moon leaf"). 759 tests. |
 | 12-16 | (uncommitted) | **Fix:** the rename had left installed speech models, settings and learned data in the old `Daxon` folders, so MoonLeap said "No speech model". Added the one-time `LegacyDataMigration` (§17). |
+| 12-17 | (uncommitted) | **Phase 1 of the agent plan:** `SafetyGate` in Core (§16), wired into the tray host through `Host.Safety.cs` for force close, end background, close as administrator and WhatsApp send/call; denied app commands are refused before anything starts. "Force close file explorer" is now refused up front. 881 tests. |
 
-Current state: **Unreleased** in the CHANGELOG (no tagged release yet), 759 passing tests. Next: the agent plan in §28.
+Current state: **Unreleased** in the CHANGELOG (no tagged release yet), 881 passing tests. Next: the agent plan in §28.
 
 ---
 
@@ -828,7 +854,7 @@ Meta-lesson recorded in FINDINGS: *analyse the root cause rather than patching*;
 - Not built: **TidyWindow plugin contract**, TTS replies, an always-on wake word, non-English commands, and everything in the agent plan (§28).
 - No speech model ships with the app: on a fresh PC, Ctrl+Win shows "No speech model" until you install one in Settings → Speech.
 - Some voice flows were not yet verified live (voice yes/no, multi-process close of big game launchers, WhatsApp keystroke search with a real contact) per FINDINGS §7 (written 2026-11-15; later work has since added more).
-- **WhatsApp Web:** the chat is not checked by name after search (MoonLeap opens the top result; the yes/no before sending is the safety net), and calls need the desktop app.
+- **WhatsApp Web:** element names are WhatsApp's English ones (another language finds no search box and types nothing); MoonLeap opens the top search result, and the question names the chat that opened, and calls need the desktop app.
 - **WhatsApp desktop calls via the header button** (`WhatsAppBridge.Call.cs`) use the CsWin32 COM interfaces, which throw "Built-in COM has been disabled" in this host; they fall back to the ms-voip-call link. Moving them to `RawUia` is part of plan phase 5.
 - Virtual-desktop control needs Windows 11 22H2+.
 - License is undecided; builds are unsigned (SmartScreen will warn).
@@ -880,7 +906,7 @@ Use this whenever code is moved around without meant behaviour changes (Phase 0 
      ForEach-Object -Begin { $i = 0 } -Process { $i++; & $exe --say $_ --dry | Select-String -NotMatch "apps from cache" | Out-File "before\$i.txt" }
    ```
 2. **After** the change, run it again into an `after\` folder and compare: `Compare-Object (Get-Content before\1.txt) (Get-Content after\1.txt)` (no output means identical).
-3. `dotnet test tests/MoonLeap.Core.Tests` must still pass every test (759 today).
+3. `dotnet test tests/MoonLeap.Core.Tests` must still pass every test (881 today).
 4. `--dry` stops before questions and before anything really happens, so finish with a **live** check: Ctrl+Win "open notepad", "close notepad", "force close notepad" (answer once by voice and once with **Y**), a misheard name that triggers "Did you mean…?", a WhatsApp message (the question stays open), and the tray's Pause and Quit.
 
 ---
@@ -948,8 +974,8 @@ Decided on 2026-12-16 (the full plan is in `Moonleap_build.md`; the reasoning is
 
 | Phase | What it adds | Status |
 | --- | --- | --- |
-| P0 | `Program.cs` split into `MoonLeapHost` (§3.4), behaviour unchanged | Built; waiting for your live check (§25.1) |
-| P1 | `SafetyGate` in Core | Next |
+| P0 | `Program.cs` split into `MoonLeapHost` (§3.4), behaviour unchanged | Done (pushed on branch phase-0-host-split) |
+| P1 | `SafetyGate` in Core | Built and tested (live checks in §16) |
 | P2 | Moon companion cursor and new icon | Planned |
 | P3 | Dictate anywhere: hold Right Alt, or say "type …" | Planned |
 | P4 | Brains page, providers and the Auto router (`--ask`) | Planned |
@@ -962,6 +988,8 @@ Decided on 2026-12-16 (the full plan is in `Moonleap_build.md`; the reasoning is
 | P11 | Launch kit (README, GEO site, signing), once ownership and license are settled | Planned |
 
 **How each phase works:** build it; then `dotnet build MoonLeap.slnx` must show 0 warnings, every test must pass, and the phase's smoke command must run; this file and FINDINGS get updated; then you get a short "what you'll see / how to try it" list. The next phase starts only after you confirm the current one works. The ideas borrowed from Freefall, OpenJarvis and Clicky are credited in `THIRD_PARTY_NOTICES.md`.
+
+The owner's full Skydive + Freefall feature list is in `docs/reference/skydive-and-freefall-features.md`; its Part 4 maps each feature to the phases above.
 
 ---
 

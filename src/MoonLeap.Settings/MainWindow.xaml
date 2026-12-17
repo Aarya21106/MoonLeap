@@ -306,8 +306,36 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- Page: Speech -->
+            <!-- Page: Companion -->
             <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=2}">
+                <StackPanel Style="{StaticResource PageColumn}">
+                    <TextBlock Text="Companion" Style="{StaticResource Text.PageTitle}" />
+                    <TextBlock Text="The Moon floats beside your pointer and shows what MoonLeap is doing. In agent mode it flies to what MoonLeap acts on." Style="{StaticResource Text.PageSubtitle}" />
+
+                    <TextBlock Text="The Moon" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Icon="&#xE708;" Title="Show the Moon" Description="Listening, thinking, working, waiting for your yes or no, done or a problem.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding CompanionEnabled}" AutomationProperties.Name="Show the Moon" />
+                            </c:SettingRow>
+                            <c:SettingRow Icon="&#xE740;" Title="Size" IsEnabled="{Binding CompanionEnabled}">
+                                <ListBox Style="{StaticResource Segmented}" ItemsSource="{x:Static vm:SettingsViewModel.CompanionSizeChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                         SelectedValue="{Binding CompanionSize}" AutomationProperties.Name="Size" />
+                            </c:SettingRow>
+                            <c:SettingRow Icon="&#xE962;" Title="Where it rests" Description="Where the Moon waits between commands." IsEnabled="{Binding CompanionEnabled}">
+                                <ComboBox Width="210" ItemsSource="{x:Static vm:SettingsViewModel.CompanionPlacementChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding CompanionPlacement}" AutomationProperties.Name="Where it rests" />
+                            </c:SettingRow>
+                            <c:SettingRow Icon="&#xE945;" Title="Motion" Description="Flights and pulses. Turn off for reduced motion." IsEnabled="{Binding CompanionEnabled}">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding CompanionMotion}" AutomationProperties.Name="Motion" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Page: Speech -->
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=3}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Speech" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="{Binding SpeechSubtitle}" Style="{StaticResource Text.PageSubtitle}" />
@@ -505,7 +533,7 @@
             </ScrollViewer>
 
             <!-- Page: Commands -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=3}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=4}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Commands" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="Choose what MoonLeap may do. A command that is off is ignored, and the notch tells you why." Style="{StaticResource Text.PageSubtitle}" />
@@ -563,7 +591,7 @@
             </ScrollViewer>
 
             <!-- Page: Command guide: one compact line per command; click a line to open everything about it. -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=4}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=5}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Text="{Binding Guide.Summary}" FontSize="12.5" VerticalAlignment="Bottom" Margin="12,0,0,5" Foreground="{DynamicResource Brush.TextMuted}" />
@@ -665,7 +693,7 @@
             </ScrollViewer>
 
             <!-- Page: Privacy & data -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=5}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=6}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Privacy &amp; data" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="{Binding PrivacySubtitle}" Style="{StaticResource Text.PageSubtitle}" />
@@ -710,7 +738,7 @@
             </ScrollViewer>
 
             <!-- Page: About -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=6}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=7}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="About" Style="{StaticResource Text.PageTitle}" />
 

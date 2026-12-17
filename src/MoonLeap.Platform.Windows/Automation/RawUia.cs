@@ -25,7 +25,7 @@ internal static unsafe class RawUia
     // IUIAutomation
     private const int SlotElementFromHandle = 6, SlotGetFocusedElement = 8, SlotCreatePropertyCondition = 23, SlotCreateAndCondition = 25;
     // IUIAutomationElement
-    private const int SlotControlType = 21, SlotSetFocus = 3, SlotFindFirst = 5, SlotFindAll = 6, SlotGetCurrentPatternAs = 14, SlotCurrentName = 23;
+    private const int SlotBoundingRectangle = 43, SlotControlType = 21, SlotSetFocus = 3, SlotFindFirst = 5, SlotFindAll = 6, SlotGetCurrentPatternAs = 14, SlotCurrentName = 23;
     // IUIAutomationElementArray
     private const int SlotLength = 3, SlotGetElement = 4;
     // IUIAutomationSelectionItemPattern.Select and IUIAutomationInvokePattern.Invoke are both slot 3.
@@ -144,6 +144,28 @@ internal static unsafe class RawUia
             finally { Release(element); }
         });
         return result;
+    }
+
+    /// <summary>The screen rectangle of the first button named <paramref name="name"/> under <paramref name="window"/>, or null.</summary>
+    public static RECT? ButtonBounds(HWND window, string name)
+    {
+        RECT? found = null;
+        WithControls(window, ControlTypeButton, (array, count) =>
+        {
+            for (int i = 0; i < count && found is null; i++)
+            {
+                var element = Element(array, i);
+                if (element == 0) continue;
+                try
+                {
+                    RECT r;
+                    if (NameOf(element) == name && ((delegate* unmanaged[Stdcall]<nint, RECT*, int>)Slot(element, SlotBoundingRectangle))(element, &r) >= 0) found = r;
+                }
+                finally { Release(element); }
+            }
+            return found is not null;
+        });
+        return found;
     }
 
     private static bool WithEdits(HWND window, Func<nint, int, bool> use) => WithControls(window, ControlTypeEdit, use);

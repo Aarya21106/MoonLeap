@@ -27,6 +27,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     [
         new("", "General"),
         new("", "Notch"),
+        new("\uE708", "Companion"),
         new("", "Speech"),
         new("", "Commands"),
         new("\uE8F1", "Command guide"),
@@ -38,6 +39,8 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     public static readonly IReadOnlyList<Choice> IdleChoices = [new("Small pill", IdleStyle.Pill), new("Hidden", IdleStyle.Hidden)];
     public static readonly IReadOnlyList<Choice> SizeChoices = [new("Compact", NotchSize.Compact), new("Comfortable", NotchSize.Comfortable)];
     public static readonly IReadOnlyList<Choice> DisplayChoices = [new("Primary display", NotchDisplay.Primary), new("Display with the mouse", NotchDisplay.CursorDisplay)];
+    public static readonly IReadOnlyList<Choice> CompanionSizeChoices = [new("Small", CompanionSize.Small), new("Medium", CompanionSize.Medium), new("Large", CompanionSize.Large)];
+    public static readonly IReadOnlyList<Choice> CompanionPlacementChoices = [new("Beside the mouse pointer", CompanionPlacement.FollowCursor), new("Bottom-right corner", CompanionPlacement.Corner)];
     public static readonly IReadOnlyList<Choice> EngineChoices = [new("Local", SpeechEngine.Local), new("Cloud", SpeechEngine.Cloud)];
     public static readonly IReadOnlyList<Choice> CloudModelChoices = [new("Whisper large v3 turbo (fast)", CloudModels.Turbo), new("Whisper large v3 (most accurate)", CloudModels.Large)];
     public static readonly IReadOnlyList<Choice> WhatsAppModeChoices = [new("Automatic", WhatsAppMode.Auto), new("Desktop app", WhatsAppMode.App), new("WhatsApp Web (Chrome)", WhatsAppMode.Web)];
@@ -113,6 +116,13 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     public NotchDisplay NotchDisplay { get => _s.Notch.Display; set => Set(_s.Notch.Display, value, v => _s.Notch.Display = v); }
     public bool IdlePillVisible => _s.Notch.Idle == IdleStyle.Pill;
     public double PreviewScale => _s.Notch.Size == NotchSize.Compact ? 0.85 : 1.0;
+
+    // ---- Companion ----
+
+    public bool CompanionEnabled { get => _s.Companion.Enabled; set => Set(_s.Companion.Enabled, value, v => _s.Companion.Enabled = v); }
+    public CompanionSize CompanionSize { get => _s.Companion.Size; set => Set(_s.Companion.Size, value, v => _s.Companion.Size = v); }
+    public CompanionPlacement CompanionPlacement { get => _s.Companion.Placement; set => Set(_s.Companion.Placement, value, v => _s.Companion.Placement = v); }
+    public bool CompanionMotion { get => _s.Companion.Motion; set => Set(_s.Companion.Motion, value, v => _s.Companion.Motion = v); }
 
     // ---- Speech ----
 

@@ -21,6 +21,7 @@ internal static unsafe partial class GdiPlus
     public const int FontStyleBold = 1;
     public const int LineCapRound = 2;
     public const int LineJoinRound = 2;
+    public const int CombineModeReplace = 0, CombineModeExclude = 4;
     public const int StringFormatNoWrap = 0x1000;
     public const int StringFormatMeasureTrailingSpaces = 0x0800;
 
@@ -59,6 +60,7 @@ internal static unsafe partial class GdiPlus
     [LibraryImport(Lib)] public static partial int GdipAddPathLine(nint path, float x1, float y1, float x2, float y2);
     [LibraryImport(Lib)] public static partial int GdipAddPathArc(nint path, float x, float y, float w, float h, float startAngle, float sweepAngle);
     [LibraryImport(Lib)] public static partial int GdipClosePathFigure(nint path);
+    [LibraryImport(Lib)] public static partial int GdipAddPathEllipse(nint path, float x, float y, float w, float h);
 
     [LibraryImport(Lib)] public static partial int GdipCreateSolidFill(uint argb, out nint brush);
     [LibraryImport(Lib)] public static partial int GdipSetSolidFillColor(nint brush, uint argb);

@@ -58,6 +58,7 @@ SelectObject
 SendInput
 SetForegroundWindow
 SetProcessDpiAwarenessContext
+SetThreadDpiAwarenessContext
 SetTimer
 SetWindowPos
 SetWindowsHookEx
@@ -112,3 +113,5 @@ SysFreeString
 AttachThreadInput
 BringWindowToTop
 GetAncestor
+FindWindow
+WindowFromPoint

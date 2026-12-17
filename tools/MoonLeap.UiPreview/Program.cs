@@ -9,6 +9,8 @@ using MoonLeap.Platform.Windows.Ui;
 if (args.Length >= 2 && args[0] == "--icon") { WriteIco(args[1]); Console.WriteLine($"wrote {args[1]}"); return; }
 
 if (args.Length >= 1 && args[0] == "--live") { RunLive(); return; }
+//   MoonLeap.UiPreview --companion <outDir>  renders every Moon companion state on dark and light backgrounds
+if (args.Length >= 2 && args[0] == "--companion") { CompanionSheets(args[1]); return; }
 
 var outDir = args.Length > 0 ? args[0] : ".";
 var scale = args.Length > 1 ? float.Parse(args[1]) : 2f;
@@ -166,4 +168,54 @@ static void RunLive()
     }
     notch.Show(NotchKind.Idle);
     Thread.Sleep(1500);
+}
+
+static unsafe void CompanionSheets(string outDir)
+{
+    Directory.CreateDirectory(outDir);
+    const float scale = 2f;
+    (CompanionState State, string Label, double? Heading, float Level, float Shake)[] rows =
+    [
+        (CompanionState.Idle, "", null, 0, 0),
+        (CompanionState.Listening, "", null, 0.8f, 0),
+        (CompanionState.Thinking, "Understanding", null, 0, 0),
+        (CompanionState.Working, "Opening Chrome", 0.6, 0, 0),
+        (CompanionState.Paused, "Paused", null, 0, 0),
+        (CompanionState.Error, "Not found", null, 0, 5),
+        (CompanionState.Done, "Done", null, 0, 0),
+    ];
+    using var renderer = new CompanionRenderer();
+    int bw = (int)Math.Ceiling(CompanionRenderer.CanvasWidth * scale), bh = (int)Math.Ceiling(CompanionRenderer.CanvasHeight * scale);
+    var buffer = new byte[bw * bh * 4];
+    foreach (var (name, light) in new[] { ("dark", false), ("light", true) })
+    {
+        int rowH = bh + 16, width = bw + 40, height = rowH * rows.Length;
+        var rgb = new byte[width * height * 3];
+        for (var i = 0; i < rgb.Length; i += 3)
+        {
+            var t = (i / 3 % width) / (float)width;
+            rgb[i] = (byte)(light ? 225 + 20 * t : 30 + 20 * t); rgb[i + 1] = (byte)(light ? 230 : 34); rgb[i + 2] = (byte)(light ? 240 : 52 + 40 * t);
+        }
+        for (var row = 0; row < rows.Length; row++)
+        {
+            var r = rows[row];
+            Array.Clear(buffer);
+            fixed (byte* p = buffer)
+                renderer.Draw(p, bw * 4, bw, bh, new CompanionFrame(r.State, scale, 0.8, r.Level, r.Heading, 1f, r.Shake, r.Label, r.Label.Length, false, true));
+            int left = 20, top = row * rowH + 8;
+            for (var y = 0; y < bh; y++)
+                for (var x = 0; x < bw; x++)
+                {
+                    var s = (y * bw + x) * 4;
+                    float a = buffer[s + 3] / 255f;
+                    if (a <= 0) continue;
+                    var d = ((top + y) * width + left + x) * 3;
+                    rgb[d] = (byte)Math.Min(255, buffer[s + 2] + rgb[d] * (1 - a));
+                    rgb[d + 1] = (byte)Math.Min(255, buffer[s + 1] + rgb[d + 1] * (1 - a));
+                    rgb[d + 2] = (byte)Math.Min(255, buffer[s] + rgb[d + 2] * (1 - a));
+                }
+        }
+        WritePng(Path.Combine(outDir, $"companion-{name}.png"), (width, height, rgb));
+    }
+    Console.WriteLine($"wrote companion sheets to {Path.GetFullPath(outDir)}");
 }

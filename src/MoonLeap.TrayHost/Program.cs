@@ -28,6 +28,9 @@ if (args.Contains("--explorer")) // what File Explorer reports for the folder in
     foreach (var line in FileCommands.Describe()) Console.WriteLine(line);
     return;
 }
+// Shows the Moon companion's states and flights, then checks it never took the focus and lets clicks through.
+if (args.Contains("--companion-demo")) { await MoonLeap.Platform.Windows.Ui.CompanionDemo.RunAsync(); return; }
+
 // Read-only check: which WhatsApp Web tabs MoonLeap can see in Chrome (nothing is focused or clicked).
 if (args.Contains("--whatsapp-tabs"))
 {

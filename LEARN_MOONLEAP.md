@@ -2,7 +2,7 @@
 
 This document teaches you the whole project, from "what is it" down to "which Win32 call does what". It is based on reading the actual source, the docs (`docs/FINDINGS.md`, `docs/architecture.md`, `docs/models.md`, `REQUIREMENTS.md`, `CHANGELOG.md`), the installer and CI files, and the git history. Where a statement comes from a specific file, the file is named so you can open it and check.
 
-Numbers in this file (line counts, test count) were last measured on 2026-12-17, on branch `phase-1-safety-gate` (Phase 0 host split pushed, plus the uncommitted Phase 1 `SafetyGate`). Section 28 describes where the project is heading (the agent plan), and this file is updated at the end of every phase.
+Numbers in this file (line counts, test count) were last measured on 2026-12-17, on branch `phase-2-companion` (Phase 0 host split and Phase 1 `SafetyGate` pushed, plus Phase 2: the Moon companion and the new icon). Section 28 describes where the project is heading (the agent plan), and this file is updated at the end of every phase.
 
 ---
 
@@ -117,7 +117,7 @@ D:\MoonLeap
 │   └── MoonLeap.Settings/            The WPF settings app (separate process).
 │
 ├── tests/
-│   └── MoonLeap.Core.Tests/      xUnit tests (881 pass, no mic or model needed).
+│   └── MoonLeap.Core.Tests/      xUnit tests (918 pass, no mic or model needed).
 │
 ├── tools/                     Developer tools (not shipped to users)
 │   ├── MoonLeap.Eval/                Compare speech models / settings on recordings.
@@ -502,6 +502,21 @@ Reads File Explorer's own window list to know "the folder in front" and the sele
 
 States (`NotchKind`): Idle (resting pill), Listening (mic open, live transcript), Thinking (turning speech into a command), Working (an action is running), Success, Warning, Error, Question (a yes/no is waiting).
 
+### 11.1 The Moon companion (Phase 2)
+
+A small glowing crescent moon that floats just below and to the right of the mouse pointer while MoonLeap is busy, and hides when it is idle. The notch stays the text status strip; the Moon is the "face" that later phases fly to whatever MoonLeap is pointing at or clicking.
+
+- **States** (`CompanionState`, chosen by `CompanionDirector` from the notch kind): Listening (blue rings that grow with your voice), Thinking (violet, small orbiting sparks), Working (blue, a short trail while it flies), Paused (amber moon), Error (red, one shake), Done (green, a tick badge, lingers 1.6 s), Idle (fades out in 0.25 s). A label bubble beside it types itself out (at most 32 characters); it flips to the left near the right edge of the screen.
+- **Flight** (`CompanionMotion` / `CompanionFlight`, pure Core, tested): a curved arc whose height is `min(distance × 0.2, 80)` px and whose duration is `clamp(distance / 800, 0.6, 1.4)` s, smoothstep easing, a small scale pulse, and the crescent turns its back to the direction of travel. These constants come from Clicky (MIT, credited in `THIRD_PARTY_NOTICES.md`); the art is original.
+- **Window** (`Platform.Windows/Ui/CompanionWindow.cs`): the same recipe as the notch: layered, topmost, tool window, `WS_EX_NOACTIVATE | WS_EX_TRANSPARENT` (it never takes the focus and clicks go through it), its own thread, per-monitor DPI. A 16 ms frame timer runs only while it animates, a 33 ms follow timer only while it is visible; at rest no timer runs. It stays hidden while a full-screen app or presentation is in front (`SHQueryUserNotificationState`). `CompanionRenderer` draws it with GDI+.
+- **Wiring:** `CompanionTee` (TrayHost) sends every notch update to both the notch and the Moon, so no host code had to change. If the Moon cannot start, the notch works alone.
+- **Settings → Companion:** on/off, size (Small / Medium / Large), "Follow the pointer" or "Stay in the corner", and motion on/off. Saved as the `companion` section of `settings.json`; older files get the defaults.
+- **Try it:** `MoonLeap.TrayHost.exe --companion-demo` (about 20 s) cycles every state, flies to the four screen corners and to the real Start button (found through UI Automation), and then prints whether the window in front ever changed and whether clicks passed through the Moon. `tools/MoonLeap.UiPreview --companion <folder>` renders every state on dark and light backgrounds.
+
+### 11.2 The MoonLeap icon
+
+`BrandIcon.cs` draws the mark: a blue rounded tile with a deeper blue swell at the bottom right, a warm cream crescent and a small white four-point spark. It is used for the tray icon at runtime and written to `src/MoonLeap.Settings/Assets/MoonLeap.ico` (16 to 256 px, PNG frames) by `tools/MoonLeap.UiPreview --icon <file>`; that `.ico` is the app icon of both programs and of the installer. The Settings app draws the same mark in XAML (`Resources/Brand.xaml`); keep the two in sync.
+
 ---
 
 ## 12. How clicking "Settings" opens a separate app
@@ -559,7 +574,7 @@ Also the settings program has a hidden developer mode: `MoonLeap.Settings.exe --
 | --- | --- |
 | `MoonLeap.Settings.csproj` | `OutputType=WinExe`, `UseWPF`, `net10.0-windows`, icon + manifest; references Core and Platform.Windows. `ThemeMode` (Windows 11 Fluent look) is still experimental so `WPF0001` is suppressed. |
 | `App.xaml(.cs)` | Application start (single instance, theme switching, `--screenshots` mode). `ThemeManager` swaps the palette dictionaries `Theme.Light.xaml` / `Theme.Dark.xaml` and sets `ThemeMode`; follows the Windows light/dark preference via the registry key `AppsUseLightTheme`. |
-| `MainWindow.xaml` (780 lines) | The whole UI: a left navigation list and the pages **General, Notch, Speech, Commands, Command guide, Privacy & data, About** (page list is `SettingsViewModel.Pages`). Pages show/hide through `EqualsToVisibilityConverter`. |
+| `MainWindow.xaml` (780 lines) | The whole UI: a left navigation list and the pages **General, Notch, Companion, Speech, Commands, Command guide, Privacy & data, About** (page list is `SettingsViewModel.Pages`). Pages show/hide through `EqualsToVisibilityConverter`. |
 | `MainWindow.xaml.cs` | Sizing to the screen (`FitToScreen`), responsive layout: below 880 px width the sidebar collapses to an icon rail; `CaptureAllPages` for screenshots. |
 | `ViewModels/SettingsViewModel.cs` | Properties bound to each control. Setting a property updates the `MoonLeapSettings` object and **saves** `settings.json`. Also handles model install/uninstall commands, cloud key entry, theme. |
 | `ViewModels/GuideViewModel.cs` | The searchable Command guide (uses `CommandCatalog`/`CommandSearchIndex` from Core). |
@@ -713,7 +728,7 @@ A running `MoonLeap.TrayHost.exe` **locks its own exe**, so rebuilding while it 
 
 ## 19. Tests
 
-`tests/MoonLeap.Core.Tests` — **xUnit**, **881 tests, all passing** (verified 2026-12-17; 759 before Phase 1 added 122 `SafetyGateTests`). They need no microphone, speech model or Windows UI because they test `MoonLeap.Core` only.
+`tests/MoonLeap.Core.Tests` — **xUnit**, **918 tests, all passing** (verified 2026-12-17; 759 before Phase 1 added 122 `SafetyGateTests`, then Phase 2 added 35 `CompanionTests` and 2 settings tests). They need no microphone, speech model or Windows UI because they test `MoonLeap.Core` only.
 
 | Test file(s) | What they protect |
 | --- | --- |
@@ -813,7 +828,9 @@ To release: push a tag like `v0.1.0`; the workflow does the rest.
 | 12-16 | (uncommitted) | **Fix:** the rename had left installed speech models, settings and learned data in the old `Daxon` folders, so MoonLeap said "No speech model". Added the one-time `LegacyDataMigration` (§17). |
 | 12-17 | (uncommitted) | **Phase 1 of the agent plan:** `SafetyGate` in Core (§16), wired into the tray host through `Host.Safety.cs` for force close, end background, close as administrator and WhatsApp send/call; denied app commands are refused before anything starts. "Force close file explorer" is now refused up front. 881 tests. |
 
-Current state: **Unreleased** in the CHANGELOG (no tagged release yet), 881 passing tests. Next: the agent plan in §28.
+| 12-17 | (uncommitted) | **Phase 2 of the agent plan:** the Moon companion (§11.1): `CompanionMotion`/`CompanionDirector` in Core, `CompanionWindow`/`CompanionRenderer` in Platform.Windows, `CompanionTee` in the tray host, a Settings → Companion page, `--companion-demo`, and `UiPreview --companion`. New crescent icon for the tray, the apps and the installer (§11.2). 918 tests. |
+
+Current state: **Unreleased** in the CHANGELOG (no tagged release yet), 918 passing tests. Next: the agent plan in §28.
 
 ---
 
@@ -906,7 +923,7 @@ Use this whenever code is moved around without meant behaviour changes (Phase 0 
      ForEach-Object -Begin { $i = 0 } -Process { $i++; & $exe --say $_ --dry | Select-String -NotMatch "apps from cache" | Out-File "before\$i.txt" }
    ```
 2. **After** the change, run it again into an `after\` folder and compare: `Compare-Object (Get-Content before\1.txt) (Get-Content after\1.txt)` (no output means identical).
-3. `dotnet test tests/MoonLeap.Core.Tests` must still pass every test (881 today).
+3. `dotnet test tests/MoonLeap.Core.Tests` must still pass every test (918 today).
 4. `--dry` stops before questions and before anything really happens, so finish with a **live** check: Ctrl+Win "open notepad", "close notepad", "force close notepad" (answer once by voice and once with **Y**), a misheard name that triggers "Did you mean…?", a WhatsApp message (the question stays open), and the tray's Pause and Quit.
 
 ---
@@ -976,7 +993,7 @@ Decided on 2026-12-16 (the full plan is in `Moonleap_build.md`; the reasoning is
 | --- | --- | --- |
 | P0 | `Program.cs` split into `MoonLeapHost` (§3.4), behaviour unchanged | Done (pushed on branch phase-0-host-split) |
 | P1 | `SafetyGate` in Core | Built and tested (live checks in §16) |
-| P2 | Moon companion cursor and new icon | Planned |
+| P2 | Moon companion cursor and new icon (§11.1, §11.2) | Built and tested (`--companion-demo`) |
 | P3 | Dictate anywhere: hold Right Alt, or say "type …" | Planned |
 | P4 | Brains page, providers and the Auto router (`--ask`) | Planned |
 | P5 | Reading the screen through UI Automation (`--uia-dump`) | Planned |

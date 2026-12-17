@@ -3,12 +3,12 @@ using System.Runtime.InteropServices;
 namespace MoonLeap.Platform.Windows.Ui;
 
 /// <summary>
-/// The MoonLeap mark: a blue rounded tile, a black notch hanging from the top edge, and three sound bars below it.
+/// The MoonLeap mark: a blue rounded tile with a warm crescent moon and a small four-point spark beside it.
 /// Drawn in code (any size, no image file), and the same drawing is exported to MoonLeap.ico by tools/MoonLeap.UiPreview.
 /// </summary>
 public static unsafe class BrandIcon
 {
-    private const uint Tile = 0xFF4C8DFF, NotchBlack = 0xFF0A0A0A, Bars = 0xFFFFFFFF;
+    private const uint Tile = 0xFF4C8DFF, TileDeep = 0xFF2F6FE6, Moon = 0xFFFFF3D6, Spark = 0xFFFFFFFF;
 
     public static void Draw(byte* pixels, int stride, int size)
     {
@@ -25,24 +25,35 @@ public static unsafe class BrandIcon
             var tile = RoundedRect(0, 0, 64 * u, 64 * u, 15 * u);
             GdiPlus.GdipFillPath(g, brush, tile);
             GdiPlus.GdipSetClipPath(g, tile, 0);
-
-            // Notch: flat top on the tile edge, rounded bottom corners.
-            GdiPlus.GdipSetSolidFillColor(brush, NotchBlack);
-            var notch = RoundedRect(17 * u, -12 * u, 30 * u, 12 * u + 17 * u, 8.5f * u);
-            GdiPlus.GdipFillPath(g, brush, notch);
-            GdiPlus.GdipDeletePath(notch);
+            // A deeper blue along the bottom right gives the flat tile a little light.
+            GdiPlus.GdipSetSolidFillColor(brush, TileDeep);
+            GdiPlus.GdipFillEllipse(g, brush, 22 * u, 26 * u, 62 * u, 62 * u);
             GdiPlus.GdipResetClip(g);
 
-            // Sound bars.
-            GdiPlus.GdipCreatePen1(Bars, 5.4f * u, GdiPlus.UnitPixel, out var pen);
-            GdiPlus.GdipSetPenLineCap197819(pen, GdiPlus.LineCapRound, GdiPlus.LineCapRound, 0);
-            float[] half = [5.5f, 10f, 7f];
-            for (var i = 0; i < 3; i++)
-            {
-                var x = (22 + i * 10) * u;
-                GdiPlus.GdipDrawLine(g, pen, x, (42 - half[i]) * u, x, (42 + half[i]) * u);
-            }
-            GdiPlus.GdipDeletePen(pen);
+            // Crescent: a disc with an offset disc cut away, opening to the upper right.
+            GdiPlus.GdipCreatePath(0, out var bite);
+            GdiPlus.GdipAddPathEllipse(bite, 26.5f * u, 9.5f * u, 30 * u, 30 * u);
+            GdiPlus.GdipSetClipPath(g, bite, GdiPlus.CombineModeExclude);
+            GdiPlus.GdipSetSolidFillColor(brush, Moon);
+            GdiPlus.GdipFillEllipse(g, brush, 13 * u, 15 * u, 36 * u, 36 * u);
+            GdiPlus.GdipResetClip(g);
+            GdiPlus.GdipDeletePath(bite);
+
+            // Four-point spark, upper right.
+            GdiPlus.GdipSetSolidFillColor(brush, Spark);
+            GdiPlus.GdipCreatePath(0, out var spark);
+            float sx = 47 * u, sy = 17 * u, arm = (size >= 32 ? 7.5f : 9f) * u, waist = 1.7f * u;
+            GdiPlus.GdipAddPathLine(spark, sx, sy - arm, sx + waist, sy - waist);
+            GdiPlus.GdipAddPathLine(spark, sx + waist, sy - waist, sx + arm, sy);
+            GdiPlus.GdipAddPathLine(spark, sx + arm, sy, sx + waist, sy + waist);
+            GdiPlus.GdipAddPathLine(spark, sx + waist, sy + waist, sx, sy + arm);
+            GdiPlus.GdipAddPathLine(spark, sx, sy + arm, sx - waist, sy + waist);
+            GdiPlus.GdipAddPathLine(spark, sx - waist, sy + waist, sx - arm, sy);
+            GdiPlus.GdipAddPathLine(spark, sx - arm, sy, sx - waist, sy - waist);
+            GdiPlus.GdipClosePathFigure(spark);
+            GdiPlus.GdipFillPath(g, brush, spark);
+            GdiPlus.GdipDeletePath(spark);
+
             GdiPlus.GdipDeletePath(tile);
             GdiPlus.GdipDeleteBrush(brush);
         }

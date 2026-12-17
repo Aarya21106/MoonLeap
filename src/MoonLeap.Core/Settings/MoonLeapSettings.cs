@@ -32,6 +32,22 @@ public sealed class NotchSettings
     public NotchDisplay Display { get; set; } = NotchDisplay.Primary;
 }
 
+/// <summary>How big the Moon companion is drawn (before display scaling).</summary>
+public enum CompanionSize { Small, Medium, Large }
+
+/// <summary>Where the Moon companion rests: beside the mouse pointer, or in the bottom-right corner of the screen under the pointer.</summary>
+public enum CompanionPlacement { FollowCursor, Corner }
+
+/// <summary>The Moon companion: a small crescent that shows what MoonLeap is doing and, in agent mode, flies to what it acts on.</summary>
+public sealed class CompanionSettings
+{
+    public bool Enabled { get; set; } = true;
+    public CompanionSize Size { get; set; } = CompanionSize.Medium;
+    public CompanionPlacement Placement { get; set; } = CompanionPlacement.FollowCursor;
+    /// <summary>Flights and pulses; off moves it instantly and keeps it still (for people who prefer reduced motion).</summary>
+    public bool Motion { get; set; } = true;
+}
+
 public enum SpeechEngine { Local, Cloud }
 
 /// <summary>Where WhatsApp commands go. Auto: the desktop app when it is installed, otherwise WhatsApp Web in Chrome.</summary>
@@ -95,6 +111,7 @@ public sealed class MoonLeapSettings
     public int Version { get; set; } = 1;
     public GeneralSettings General { get; set; } = new();
     public NotchSettings Notch { get; set; } = new();
+    public CompanionSettings Companion { get; set; } = new();
     public SpeechSettings Speech { get; set; } = new();
     public CommandSettings Commands { get; set; } = new();
     public PrivacySettings Privacy { get; set; } = new();
@@ -102,7 +119,7 @@ public sealed class MoonLeapSettings
     /// <summary>Clamps values to the ranges the UI offers, so a hand-edited file cannot break the app.</summary>
     public MoonLeapSettings Normalize()
     {
-        General ??= new(); Notch ??= new(); Speech ??= new(); Commands ??= new(); Privacy ??= new();
+        General ??= new(); Notch ??= new(); Companion ??= new(); Speech ??= new(); Commands ??= new(); Privacy ??= new();
         General.ReleaseTailMs = Math.Clamp(General.ReleaseTailMs, 0, 600);
         Notch.ResultSeconds = double.IsFinite(Notch.ResultSeconds) ? Math.Clamp(Notch.ResultSeconds, 1, 10) : 2.5;
         Speech.Model = string.IsNullOrWhiteSpace(Speech.Model) ? "auto" : Speech.Model.Trim();

@@ -83,6 +83,7 @@ internal sealed partial class MoonLeapHost : IDisposable
     PushToTalkRecorder talk = null!;
     LowLevelHotkeyHook? hook;
     NotchWindow? window;
+    CompanionWindow? companion;
     readonly CancellationTokenSource cts = new();
     bool capturing = false;
     // Live preview: while the keys are held, re-read the latest speech every ~0.7 s and show it on one line.
@@ -217,11 +218,13 @@ internal sealed partial class MoonLeapHost : IDisposable
                 paused = !cfg.General.Enabled;
                 w.SetPaused(paused);
                 w.Reconfigure();
+                companion?.SetPaused(paused);
+                companion?.Reconfigure();
             };
             paused = !Cfg().General.Enabled;
             w.SetPaused(paused);
             w.Start();
-            notch.Inner = w;
+            notch.Inner = StartCompanion() is { } moon ? new CompanionTee(w, moon) : w;
             notch.Show(NotchKind.Success, "MoonLeap is ready", "Hold Ctrl+Win to talk");
             window = w; // disposed with the host
         }
@@ -229,6 +232,24 @@ internal sealed partial class MoonLeapHost : IDisposable
         {
             Console.WriteLine($"Notch unavailable ({ex.Message}); continuing without it.");
             created?.Dispose();
+        }
+    }
+
+    /// <summary>The Moon companion. Optional: if it cannot start, the notch alone shows what MoonLeap is doing.</summary>
+    CompanionWindow? StartCompanion()
+    {
+        try
+        {
+            var moon = new CompanionWindow(Cfg);
+            moon.Start();
+            moon.SetPaused(paused);
+            companion = moon; // disposed with the host
+            return moon;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Companion unavailable ({ex.Message}); continuing without it.");
+            return null;
         }
     }
 
@@ -304,6 +325,7 @@ internal sealed partial class MoonLeapHost : IDisposable
     /// <summary>Disposed in the reverse order of creation, as the top-level <c>using</c> declarations were before the split.</summary>
     public void Dispose()
     {
+        companion?.Dispose();
         window?.Dispose();
         hook?.Dispose();
         if (recorder is not null) talk.Dispose();

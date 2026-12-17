@@ -28,6 +28,33 @@ public class SettingsTests
     }
 
     [Fact]
+    public void ASettingsFileFromBeforeTheCompanionGetsItsDefaults()
+    {
+        var s = MoonLeapSettings.Parse("""{ "Version": 1, "Notch": { "Enabled": true } }""");
+        Assert.True(s.Companion.Enabled);
+        Assert.Equal(CompanionSize.Medium, s.Companion.Size);
+        Assert.Equal(CompanionPlacement.FollowCursor, s.Companion.Placement);
+        Assert.True(s.Companion.Motion);
+        var again = MoonLeapSettings.Parse(s.ToJson());
+        Assert.Equal(s.ToJson(), again.ToJson());
+    }
+
+    [Fact]
+    public void CompanionChoicesRoundTripAsNames()
+    {
+        var s = new MoonLeapSettings();
+        s.Companion.Enabled = false; s.Companion.Size = CompanionSize.Large; s.Companion.Placement = CompanionPlacement.Corner; s.Companion.Motion = false;
+        var json = s.ToJson();
+        Assert.Contains("\"Corner\"", json);
+        var back = MoonLeapSettings.Parse(json);
+        Assert.False(back.Companion.Enabled);
+        Assert.Equal(CompanionSize.Large, back.Companion.Size);
+        Assert.Equal(CompanionPlacement.Corner, back.Companion.Placement);
+        Assert.False(back.Companion.Motion);
+        Assert.NotNull(MoonLeapSettings.Parse("""{ "Companion": null }""").Companion);
+    }
+
+    [Fact]
     public void MissingSectionsAndUnknownFieldsFallBackToDefaults()
     {
         var s = MoonLeapSettings.Parse("""{ "Notch": { "Enabled": false }, "SomethingNew": 1 }""");

@@ -100,6 +100,47 @@ public sealed class CommandSettings
     public bool PreferFrequentApps { get; set; } = true;
 }
 
+/// <summary>The key held down to dictate. Off leaves only "type …" with Ctrl+Win.</summary>
+public enum DictationHoldKey { RightAlt, Off }
+
+/// <summary>Default keeps capitals and punctuation; Chill writes lowercase with little punctuation, for casual chats.</summary>
+public enum DictationStyle { Default, Chill }
+
+/// <summary>Say <see cref="Trigger"/> while dictating and <see cref="Text"/> is typed instead.</summary>
+public sealed class DictationSnippet
+{
+    public string Trigger { get; set; } = "";
+    public string Text { get; set; } = "";
+}
+
+/// <summary>A word the speech model gets wrong: <see cref="Heard"/> is replaced with <see cref="Write"/>.</summary>
+public sealed class DictationWord
+{
+    public string Heard { get; set; } = "";
+    public string Write { get; set; } = "";
+}
+
+/// <summary>The style used when <see cref="App"/> (a process name such as "whatsapp" or "slack", without .exe) is in front.</summary>
+public sealed class DictationAppStyle
+{
+    public string App { get; set; } = "";
+    public DictationStyle Style { get; set; } = DictationStyle.Default;
+}
+
+public sealed class DictationSettings
+{
+    public bool Enabled { get; set; } = true;
+    public DictationHoldKey HoldKey { get; set; } = DictationHoldKey.RightAlt;
+    public DictationStyle Style { get; set; } = DictationStyle.Default;
+    /// <summary>Drop "um", "uh" and similar.</summary>
+    public bool RemoveFillers { get; set; } = true;
+    /// <summary>"comma", "full stop", "new line" … become punctuation.</summary>
+    public bool SpokenPunctuation { get; set; } = true;
+    public List<DictationAppStyle> AppStyles { get; set; } = [];
+    public List<DictationSnippet> Snippets { get; set; } = [];
+    public List<DictationWord> Words { get; set; } = [];
+}
+
 public sealed class PrivacySettings
 {
     public DebugAudioMode DebugAudio { get; set; } = DebugAudioMode.Off;
@@ -114,12 +155,16 @@ public sealed class MoonLeapSettings
     public CompanionSettings Companion { get; set; } = new();
     public SpeechSettings Speech { get; set; } = new();
     public CommandSettings Commands { get; set; } = new();
+    public DictationSettings Dictation { get; set; } = new();
     public PrivacySettings Privacy { get; set; } = new();
 
     /// <summary>Clamps values to the ranges the UI offers, so a hand-edited file cannot break the app.</summary>
     public MoonLeapSettings Normalize()
     {
-        General ??= new(); Notch ??= new(); Companion ??= new(); Speech ??= new(); Commands ??= new(); Privacy ??= new();
+        General ??= new(); Notch ??= new(); Companion ??= new(); Speech ??= new(); Commands ??= new(); Privacy ??= new(); Dictation ??= new();
+        Dictation.AppStyles = (Dictation.AppStyles ?? []).Where(a => a is not null && !string.IsNullOrWhiteSpace(a.App)).Take(200).ToList();
+        Dictation.Snippets = (Dictation.Snippets ?? []).Where(x => x is not null && !string.IsNullOrWhiteSpace(x.Trigger) && x.Text is not null).Take(500).ToList();
+        Dictation.Words = (Dictation.Words ?? []).Where(w => w is not null && !string.IsNullOrWhiteSpace(w.Heard) && w.Write is not null).Take(500).ToList();
         General.ReleaseTailMs = Math.Clamp(General.ReleaseTailMs, 0, 600);
         Notch.ResultSeconds = double.IsFinite(Notch.ResultSeconds) ? Math.Clamp(Notch.ResultSeconds, 1, 10) : 2.5;
         Speech.Model = string.IsNullOrWhiteSpace(Speech.Model) ? "auto" : Speech.Model.Trim();

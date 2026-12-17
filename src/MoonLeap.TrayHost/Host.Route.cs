@@ -134,6 +134,25 @@ internal sealed partial class MoonLeapHost
                 await HandleFilesAsync(files);
                 break;
 
+            case MediaIntent media:
+                Media(media.Action);
+                break;
+
+            case PlayMusicIntent play:
+                await PlayMusicAsync(play);
+                break;
+
+            case DictateIntent dictate:
+                if (!Cfg().Dictation.Enabled)
+                {
+                    Console.WriteLine("  dictation is switched off (Settings > Dictation)");
+                    notch.Show(NotchKind.Warning, "Dictation is off", "Turn it on in Settings > Dictation");
+                    break;
+                }
+                // MoonLeap never takes the focus, so the window in front is the one the user was in when they spoke.
+                await DictateAsync(dictate.Text, MoonLeap.Platform.Windows.Input.DictationTyper.Foreground(), MoonLeap.Platform.Windows.Input.KeyboardInjector.ForegroundProcessName());
+                break;
+
             case MoonLeapSettingsIntent:
             Console.WriteLine("  -> open MoonLeap settings");
             if (dry) break;

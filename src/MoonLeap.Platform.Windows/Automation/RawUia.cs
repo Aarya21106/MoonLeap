@@ -20,7 +20,9 @@ internal static unsafe class RawUia
     private const int PatternInvoke = 10000, PatternSelectionItem = 10010;
     private const int ControlTypeTabItem = 50019, ControlTypeButton = 50000, ControlTypeEdit = 50004;
     private const int TreeScopeDescendants = 4;
-    private const ushort VtI4 = 3, VtBstr = 8;
+    private const ushort VtI4 = 3, VtBstr = 8, VtBool = 11;
+    private const int PropertyValueIsReadOnly = 30046, PropertyIsValuePatternAvailable = 30043;
+    private const int SlotGetCurrentPropertyValue = 10, SlotIsPassword = 35, SlotClassName = 30, SlotFrameworkId = 40;
 
     // IUIAutomation
     private const int SlotElementFromHandle = 6, SlotGetFocusedElement = 8, SlotCreatePropertyCondition = 23, SlotCreateAndCondition = 25;
@@ -146,6 +148,48 @@ internal static unsafe class RawUia
         return result;
     }
 
+    /// <summary>
+    /// What kind of field has the keyboard focus, for deciding whether dictated text may be typed there. Reads properties only;
+    /// the value of the field is never read. Null if UI Automation cannot tell.
+    /// </summary>
+    public static FocusedField? FocusedFieldInfo()
+    {
+        FocusedField? result = null;
+        WithUia(ui =>
+        {
+            nint element;
+            if (((delegate* unmanaged[Stdcall]<nint, nint*, int>)Slot(ui, SlotGetFocusedElement))(ui, &element) < 0 || element == 0) return false;
+            try
+            {
+                int type = 0, password = 0;
+                if (((delegate* unmanaged[Stdcall]<nint, int*, int>)Slot(element, SlotControlType))(element, &type) < 0) return false;
+                // Unknown counts as a password field: never type somewhere we could not check.
+                if (((delegate* unmanaged[Stdcall]<nint, int*, int>)Slot(element, SlotIsPassword))(element, &password) < 0) password = 1;
+                result = new FocusedField(type, password != 0, BoolProperty(element, PropertyValueIsReadOnly), BoolProperty(element, PropertyIsValuePatternAvailable) == true,
+                    StringOf(element, SlotFrameworkId), StringOf(element, SlotClassName));
+                return true;
+            }
+            finally { Release(element); }
+        });
+        return result;
+    }
+
+    /// <summary>A boolean property of an element, or null when the element does not provide it.</summary>
+    private static bool? BoolProperty(nint element, int property)
+    {
+        Variant value = default;
+        if (((delegate* unmanaged[Stdcall]<nint, int, Variant*, int>)Slot(element, SlotGetCurrentPropertyValue))(element, property, &value) < 0) return null;
+        return value.Vt == VtBool ? (short)value.Value != 0 : null; // anything else (empty, "not supported") is unknown; nothing to free
+    }
+
+    private static string StringOf(nint element, int slot)
+    {
+        nint bstr;
+        if (((delegate* unmanaged[Stdcall]<nint, nint*, int>)Slot(element, slot))(element, &bstr) < 0 || bstr == 0) return "";
+        try { return Marshal.PtrToStringBSTR(bstr) ?? ""; }
+        finally { SysFreeString(bstr); }
+    }
+
     /// <summary>The screen rectangle of the first button named <paramref name="name"/> under <paramref name="window"/>, or null.</summary>
     public static RECT? ButtonBounds(HWND window, string name)
     {
@@ -189,18 +233,43 @@ internal static unsafe class RawUia
         finally { Release(array); Release(isTab); Release(root); }
     });
 
+    // One UI Automation object for the whole process, created on first use: making one costs several milliseconds, and dictation
+    // checks the focused field before every character. It lives in the multithreaded apartment, so any pool thread may use it.
+    private static nint _sharedUi;
+    private static readonly object UiGate = new();
+
     private static bool WithUia(Func<nint, bool> use)
     {
         try
         {
             CoInitializeEx(0, 0); // COINIT_MULTITHREADED; harmless when this thread is already initialised
-            nint ui;
-            var clsid = ClsidCUIAutomation; var iid = IidIUIAutomation;
-            if (CoCreateInstance(&clsid, 0, 0x17, &iid, &ui) < 0 || ui == 0) return false;
-            try { return use(ui); }
-            finally { Release(ui); }
+            if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+            {
+                // The shared object belongs to the multithreaded apartment and must not be called from here: use a private one.
+                nint own;
+                var clsid = ClsidCUIAutomation; var iid = IidIUIAutomation;
+                if (CoCreateInstance(&clsid, 0, 0x17, &iid, &own) < 0 || own == 0) return false;
+                try { return use(own); }
+                finally { Release(own); }
+            }
+            var ui = SharedUi();
+            return ui != 0 && use(ui);
         }
         catch (Exception) { return false; }
+    }
+
+    private static nint SharedUi()
+    {
+        var ui = Volatile.Read(ref _sharedUi);
+        if (ui != 0) return ui;
+        lock (UiGate)
+        {
+            if (_sharedUi != 0) return _sharedUi;
+            var clsid = ClsidCUIAutomation; var iid = IidIUIAutomation;
+            if (CoCreateInstance(&clsid, 0, 0x17, &iid, &ui) < 0) return 0;
+            Volatile.Write(ref _sharedUi, ui); // kept for the life of the process
+            return ui;
+        }
     }
 
     private static nint ElementFromHandle(nint ui, HWND window)
@@ -248,6 +317,8 @@ internal static unsafe class RawUia
         finally { SysFreeString(bstr); }
     }
 
+    public const int ControlTypeEditId = 50004, ControlTypeDocumentId = 50030;
+
     private static void* Slot(nint com, int index) => (*(void***)com)[index];
 
     private static void Release(nint com)
@@ -255,3 +326,7 @@ internal static unsafe class RawUia
         if (com != 0) ((delegate* unmanaged[Stdcall]<nint, uint>)Slot(com, 2))(com);
     }
 }
+
+/// <summary>The focused element, as far as dictation needs to know it.</summary>
+/// <param name="ValueReadOnly">Null when the element does not say.</param>
+public sealed record FocusedField(int ControlType, bool IsPassword, bool? ValueReadOnly, bool HasValuePattern, string FrameworkId, string ClassName);

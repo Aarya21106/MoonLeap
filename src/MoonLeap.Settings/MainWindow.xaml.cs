@@ -101,6 +101,22 @@ public partial class MainWindow : Window
     private void OnGetKeyClicked(object sender, RoutedEventArgs e) =>
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://console.groq.com/keys") { UseShellExecute = true })?.Dispose();
 
+    // ---- Dictation lists ----
+
+    private void OnAddDictationAppClicked(object sender, RoutedEventArgs e) => ViewModel.AddDictationApp();
+    private void OnAddDictationSnippetClicked(object sender, RoutedEventArgs e) => ViewModel.AddDictationSnippet();
+    private void OnAddDictationWordClicked(object sender, RoutedEventArgs e) => ViewModel.AddDictationWord();
+
+    private void OnSuggestDictationAppClicked(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is string app) ViewModel.SuggestDictationApp(app);
+    }
+
+    private void OnRemoveDictationRowClicked(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is DictationRow row) ViewModel.RemoveDictationRow(row);
+    }
+
     private void OnOpenRoamingClicked(object sender, RoutedEventArgs e) => ViewModel.OpenFolder(SettingsViewModel.RoamingFolder);
     private void OnOpenLocalClicked(object sender, RoutedEventArgs e) => ViewModel.OpenFolder(SettingsViewModel.LocalFolder);
     private void OnEditContactsClicked(object sender, RoutedEventArgs e) => ViewModel.EditContacts();

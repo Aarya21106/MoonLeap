@@ -2,7 +2,7 @@
 
 This document teaches you the whole project, from "what is it" down to "which Win32 call does what". It is based on reading the actual source, the docs (`docs/FINDINGS.md`, `docs/architecture.md`, `docs/models.md`, `REQUIREMENTS.md`, `CHANGELOG.md`), the installer and CI files, and the git history. Where a statement comes from a specific file, the file is named so you can open it and check.
 
-Numbers in this file (line counts, test count) were last measured on 2026-12-17, on branch `phase-2-companion` (Phase 0 host split and Phase 1 `SafetyGate` pushed, plus Phase 2: the Moon companion and the new icon). Section 28 describes where the project is heading (the agent plan), and this file is updated at the end of every phase.
+Numbers in this file (line counts, test count) were last measured on 2026-12-17, on branch `phase-3-dictation` (Phases 0–2 pushed, plus Phase 3: dictation and the local understanding upgrade). Section 28 describes where the project is heading (the agent plan), and this file is updated at the end of every phase.
 
 ---
 
@@ -117,7 +117,7 @@ D:\MoonLeap
 │   └── MoonLeap.Settings/            The WPF settings app (separate process).
 │
 ├── tests/
-│   └── MoonLeap.Core.Tests/      xUnit tests (918 pass, no mic or model needed).
+│   └── MoonLeap.Core.Tests/      xUnit tests (1190 pass, no mic or model needed).
 │
 ├── tools/                     Developer tools (not shipped to users)
 │   ├── MoonLeap.Eval/                Compare speech models / settings on recordings.
@@ -437,7 +437,15 @@ Close is more lenient because it can only choose from the dozen-or-so running ap
 
 The "Command guide" page in Settings (data from `CommandCatalog`/`CommandSearch`) lists everything. Categories: open/close/quit/force-close apps; window control (maximize, minimize/hide, restore, full screen, "make it bigger"); virtual desktops (new, go to N, next/previous, move app to desktop N, open app on desktop); Windows settings & tools from a fixed allowlist ("open power plan", "device manager"); files & folders (open Downloads/Pictures/Recycle Bin/This PC, open in terminal, create folder/file, copy path); Chrome search; WhatsApp (open chat, message, search, call, typing into an open chat, "send"); "open MoonLeap settings" (opens this Settings app; plain "open settings" still means Windows Settings).
 
-**Several commands in one breath.** `CommandSequence` (Core, tested) splits "open Notepad **then** force close Notepad" (also "and then", "after that", "afterwards") into separate commands that run one after another, each with its own questions. It only splits when every part is a real command, so a file name or a message that contains "then" is left alone.
+**Several commands in one breath.** `CommandSequence` (Core, tested) splits "open Notepad **then** force close Notepad" (also "and then", "after that", "afterwards") into separate commands that run one after another, each with its own questions. It only splits when every part is a real command, so a file name or a message that contains "then" is left alone. Since Phase 3 it also splits on a plain " and " when the right side starts with a command verb and both sides are commands on their own ("open Spotify and play Believer"), but never inside quotes, a message or text to type ("open Notepad and type salt and pepper" types "salt and pepper"), and never in app names such as "Command and Conquer".
+
+### 9.5 Understanding everyday phrasing (Phase 3)
+
+The parser stays local and rule-based (no model, no tokens), but now accepts the many ways people actually say things. `PhrasingVariantsTests` (144 cases) pins them down. Examples:
+
+- **WhatsApp:** "Message Tarun on WhatsApp, like, “Hi, how are you?”" (the "like," and the quotes are dropped), "Go to WhatsApp and message Tarun …", "On WhatsApp, message …", "send a WhatsApp to Tarun saying …", "tell Tarun on WhatsApp that …", "let Priya know on WhatsApp that …", "WhatsApp Tarun hi how are you" (split at a usual opener such as hi, I'm, are you, call me), and casual lead-ins ("yo", "pls"). Contact names never keep words such as "on WhatsApp" or "a message", and a message that ends with "?" or "!" keeps it. "Message dad on WhatsApp" with no words still opens the chat and asks what to say.
+- **Music** (`MediaIntent`, `PlayMusicIntent`): "pause the music", "next song", "previous song", "play some music", "turn it up", "mute" press the media keys (`Host.Media.cs`); "play Believer on Spotify" or "open Spotify and play Believer" opens Spotify's search for it, "… on YouTube" opens YouTube's results; "play Valorant" opens an installed app or game of that name instead. Windows has one play/pause key, so "play" and "pause" toggle. Pressing play on the right song needs MoonLeap to see the screen (Phase 5 onward).
+- Harder requests (open-ended questions, things that need reading the screen) go to the brains in Phase 4 and later.
 
 ---
 
@@ -485,6 +493,15 @@ Reads File Explorer's own window list to know "the folder in front" and the sele
 ### 10.7 Voice confirmation — `AskAsync`
 
 `AskAsync` creates a `TaskCompletionSource<bool>`, shows the question in the notch, and waits up to 20 s (configurable) for either a spoken yes/no (routed by `HandledAsAnswer`) or a key press (Y / N / Esc via the hook's answer capture). Commands run strictly one at a time, so your "yes" is never parsed as a second command.
+
+### 10.8 Dictation (Phase 3)
+
+Hold **Right Alt**, speak, let go: the words are typed where the cursor is. Or hold Ctrl+Win and say **"type …"** (also "dictate …", "write …"). Settings → Dictation turns it off, chooses the key (Right Alt or off), the style, filler removal and spoken punctuation, and holds three lists: a style per app, snippets and custom words.
+
+- **The key** (`HoldKeyMachine`, Core, tested; fed by `LowLevelHotkeyHook`): starts only when Right Alt goes down with no other key held, and a tap of an unassigned key is sent at once so letting go of Alt does not open the app's menu bar. Any other key while it is held cancels it, so AltGr typing on non-US layouts (AltGr+E = €) passes through untouched; Windows' fake left Ctrl that comes with AltGr is ignored. A key-up that was missed (released on a secure desktop) is forgotten from the real key state.
+- **The words** (`DictationFormatter`, Core, tested): "send it" / "enter" press Enter; "scratch that" removes the last dictation (same window, within 2 minutes); otherwise snippets, custom words, filler removal ("um", "uh"), spoken punctuation ("comma", "full stop", "question mark", "new line", "new paragraph"; "period" stays a word after "trial", "grace", "notice" …) and the style: Default (capitals and punctuation) or Chill (lowercase, little punctuation), chosen per app by program name. A second dictation within 30 s in the same window continues with a space.
+- **Typing safely** (`DictationTyper`, Platform.Windows): only into the window that was in front when the key went down, only into an edit box or a writable document (a web page that just has the focus says it is read-only, so its keyboard shortcuts are never triggered), never into a password field (UI Automation's IsPassword and Win32's ES_PASSWORD). Keys already sent cannot be recalled, so the text goes one character at a time with the full check before each one and a 2 ms pause after it: a focus change half-way stops it within a character. About 100 characters a second. Unicode key events, so the clipboard is never touched and every keyboard layout works. New lines are Shift+Enter, which never sends in chat apps.
+- **Tested live** (in a test window MoonLeap's tests start themselves): normal, multi-line and rich text boxes typed correctly (including accents and emoji); a password box, a read-only box and a focused button were refused; with the focus jumping to a password box after 5 to 80 characters, nothing reached it in any run. Holding the real Right Alt cannot be tested by a script, because the hook ignores injected keys on purpose.
 
 ---
 
@@ -574,7 +591,7 @@ Also the settings program has a hidden developer mode: `MoonLeap.Settings.exe --
 | --- | --- |
 | `MoonLeap.Settings.csproj` | `OutputType=WinExe`, `UseWPF`, `net10.0-windows`, icon + manifest; references Core and Platform.Windows. `ThemeMode` (Windows 11 Fluent look) is still experimental so `WPF0001` is suppressed. |
 | `App.xaml(.cs)` | Application start (single instance, theme switching, `--screenshots` mode). `ThemeManager` swaps the palette dictionaries `Theme.Light.xaml` / `Theme.Dark.xaml` and sets `ThemeMode`; follows the Windows light/dark preference via the registry key `AppsUseLightTheme`. |
-| `MainWindow.xaml` (780 lines) | The whole UI: a left navigation list and the pages **General, Notch, Companion, Speech, Commands, Command guide, Privacy & data, About** (page list is `SettingsViewModel.Pages`). Pages show/hide through `EqualsToVisibilityConverter`. |
+| `MainWindow.xaml` (780 lines) | The whole UI: a left navigation list and the pages **General, Notch, Companion, Dictation, Speech, Commands, Command guide, Privacy & data, About** (page list is `SettingsViewModel.Pages`). Pages show/hide through `EqualsToVisibilityConverter`. |
 | `MainWindow.xaml.cs` | Sizing to the screen (`FitToScreen`), responsive layout: below 880 px width the sidebar collapses to an icon rail; `CaptureAllPages` for screenshots. |
 | `ViewModels/SettingsViewModel.cs` | Properties bound to each control. Setting a property updates the `MoonLeapSettings` object and **saves** `settings.json`. Also handles model install/uninstall commands, cloud key entry, theme. |
 | `ViewModels/GuideViewModel.cs` | The searchable Command guide (uses `CommandCatalog`/`CommandSearchIndex` from Core). |
@@ -728,7 +745,7 @@ A running `MoonLeap.TrayHost.exe` **locks its own exe**, so rebuilding while it 
 
 ## 19. Tests
 
-`tests/MoonLeap.Core.Tests` — **xUnit**, **918 tests, all passing** (verified 2026-12-17; 759 before Phase 1 added 122 `SafetyGateTests`, then Phase 2 added 35 `CompanionTests` and 2 settings tests). They need no microphone, speech model or Windows UI because they test `MoonLeap.Core` only.
+`tests/MoonLeap.Core.Tests` — **xUnit**, **1190 tests, all passing** (verified 2026-12-17; 759 before Phase 1 added 122 `SafetyGateTests`, then Phase 2 added 35 `CompanionTests` and 2 settings tests, and Phase 3 added 272: `HoldKeyMachineTests`, `DictationFormatterTests`, `PhrasingVariantsTests` and more). They need no microphone, speech model or Windows UI because they test `MoonLeap.Core` only.
 
 | Test file(s) | What they protect |
 | --- | --- |
@@ -830,7 +847,9 @@ To release: push a tag like `v0.1.0`; the workflow does the rest.
 
 | 12-17 | (uncommitted) | **Phase 2 of the agent plan:** the Moon companion (§11.1): `CompanionMotion`/`CompanionDirector` in Core, `CompanionWindow`/`CompanionRenderer` in Platform.Windows, `CompanionTee` in the tray host, a Settings → Companion page, `--companion-demo`, and `UiPreview --companion`. New crescent icon for the tray, the apps and the installer (§11.2). 918 tests. |
 
-Current state: **Unreleased** in the CHANGELOG (no tagged release yet), 918 passing tests. Next: the agent plan in §28.
+| 12-17 | (uncommitted) | **Phase 3 of the agent plan:** dictate anywhere (§10.8): hold Right Alt or say "type …"; `HoldKeyMachine`, `DictationFormatter` (spoken punctuation, fillers, snippets, custom words, Default/Chill style per app) in Core; `DictationTyper` in Platform.Windows (one character at a time, re-checking the window and field, never a password box); a Settings → Dictation page. Local understanding upgrade (§9.5): many more WhatsApp phrasings, music keys, "play X on Spotify/YouTube", "open X and do Y". 1190 tests. |
+
+Current state: **Unreleased** in the CHANGELOG (no tagged release yet), 1190 passing tests. Next: the agent plan in §28.
 
 ---
 
@@ -923,7 +942,7 @@ Use this whenever code is moved around without meant behaviour changes (Phase 0 
      ForEach-Object -Begin { $i = 0 } -Process { $i++; & $exe --say $_ --dry | Select-String -NotMatch "apps from cache" | Out-File "before\$i.txt" }
    ```
 2. **After** the change, run it again into an `after\` folder and compare: `Compare-Object (Get-Content before\1.txt) (Get-Content after\1.txt)` (no output means identical).
-3. `dotnet test tests/MoonLeap.Core.Tests` must still pass every test (918 today).
+3. `dotnet test tests/MoonLeap.Core.Tests` must still pass every test (1190 today).
 4. `--dry` stops before questions and before anything really happens, so finish with a **live** check: Ctrl+Win "open notepad", "close notepad", "force close notepad" (answer once by voice and once with **Y**), a misheard name that triggers "Did you mean…?", a WhatsApp message (the question stays open), and the tray's Pause and Quit.
 
 ---
@@ -994,7 +1013,7 @@ Decided on 2026-12-16 (the full plan is in `Moonleap_build.md`; the reasoning is
 | P0 | `Program.cs` split into `MoonLeapHost` (§3.4), behaviour unchanged | Done (pushed on branch phase-0-host-split) |
 | P1 | `SafetyGate` in Core | Built and tested (live checks in §16) |
 | P2 | Moon companion cursor and new icon (§11.1, §11.2) | Built and tested (`--companion-demo`) |
-| P3 | Dictate anywhere: hold Right Alt, or say "type …" | Planned |
+| P3 | Dictate anywhere: hold Right Alt, or say "type …" (§10.8), plus the local understanding upgrade (§9.5) | Built and tested |
 | P4 | Brains page, providers and the Auto router (`--ask`) | Planned |
 | P5 | Reading the screen through UI Automation (`--uia-dump`) | Planned |
 | P6 | Command grammar and executor; Dry-run / Drive / Background modes (`--act`) | Planned |

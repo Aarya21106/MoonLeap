@@ -30,6 +30,17 @@ public sealed record DesktopIntent(DesktopAction Action, DesktopTarget Target, s
 public sealed record ShowDesktopIntent : Intent;
 /// <summary>"Open MoonLeap settings": MoonLeap's own settings window (not Windows Settings).</summary>
 public sealed record MoonLeapSettingsIntent : Intent;
+/// <summary>"type hello world", "dictate: See you at 5.": type the words after the verb into the text box in front, as spoken (casing and punctuation kept).</summary>
+public sealed record DictateIntent(string Text) : Intent;
+
+/// <summary>The media keys: PlayPause toggles; Play and Pause come from "resume" and "pause"; Mute toggles (so "unmute" is Mute too).</summary>
+public enum MediaAction { PlayPause, Play, Pause, Next, Previous, Stop, VolumeUp, VolumeDown, Mute }
+/// <summary>"pause the music", "next song", "turn it up", "mute": a media key for whatever is playing.</summary>
+public sealed record MediaIntent(MediaAction Action) : Intent;
+/// <summary>"play Believer on Spotify": find something and play it.</summary>
+/// <param name="Query">What to play ("Believer", "lofi beats"), as spoken. Empty for "play some music on Spotify": open the app and press play.</param>
+/// <param name="App">"spotify", "youtube" or null (the default player).</param>
+public sealed record PlayMusicIntent(string Query, string? App) : Intent;
 
 /// <summary>Turns a transcript into an intent. More specific patterns (WhatsApp, web search) are tried before app commands.</summary>
 public static partial class IntentParser
@@ -57,7 +68,7 @@ public static partial class IntentParser
     private static partial Regex VoiceCall();
 
     // "send a message to Julian Class", "send a message to Mom. Tell her I'm late", "write a WhatsApp message to Mom saying hi"
-    [GeneratedRegex(@"^(?:send|write|compose|draft)\s+(?:an?\s+)?(?:whats\s?app\s+)?(?:message|text|msg)\s+(?:to|for)\s+(?<c>.+?)(?:\s+(?:on|in|via)\s+whats\s?app)?(?:[.,]?\s+(?<m>(?:(?:and\s+)?(?:say|saying|says|that says)|tell\s+(?:him|her|them)(?:\s+(?:that|to))?|that)\s+\S.*))?$", Opt)]
+    [GeneratedRegex(@"^(?:send|write|compose|draft)\s+(?:an?\s+whats\s?app(?:\s+(?:message|text|msg))?|(?:an?\s+)?(?:whats\s?app\s+)?(?:message|text|msg))\s+(?:to|for)\s+(?<c>.+?)(?:\s+(?:on|in|via)\s+whats\s?app)?(?:[.,]?\s+(?<m>(?:(?:and\s+)?(?:say|saying|says|that says)|(?:and\s+)?(?:tell|telling)\s+(?:him|her|them)(?:\s+(?:that|to))?|that)[,:]?\s+\S.*|like\s*[,:]\s*\S.*))?$", Opt)]
     private static partial Regex ComposeMessage();
 
     // "message Mom on WhatsApp" (no words to send yet: MoonLeap asks for them)
@@ -88,7 +99,7 @@ public static partial class IntentParser
     private static partial Regex TellContact();
 
     // "send a message to Print Class. Hi from MoonLeap": the words to send follow the name after a pause. (Not when they start with say/tell: ComposeMessage reads those.)
-    [GeneratedRegex(@"^(?:send|write|compose|draft)\s+(?:an?\s+)?(?:whats\s?app\s+)?(?:message|text|msg)\s+(?:to|for)\s+(?<c>[^.!?,]+?)(?:\s+(?:on|in|via)\s+whats\s?app)?[.,!]\s+(?!(?:and\s+)?(?:say|saying|says|tell|that)\b)(?<m>\S.*)$", Opt)]
+    [GeneratedRegex(@"^(?:send|write|compose|draft)\s+(?:an?\s+whats\s?app(?:\s+(?:message|text|msg))?|(?:an?\s+)?(?:whats\s?app\s+)?(?:message|text|msg))\s+(?:to|for)\s+(?<c>[^.!?,]+?)(?:\s+(?:on|in|via)\s+whats\s?app)?[.,!]\s+(?!(?:and\s+)?(?:say|saying|says|tell|telling|that)\b)(?<m>\S.*)$", Opt)]
     private static partial Regex ComposeThenBody();
 
     // "message Julian Class", "message Julian Class hi from MoonLeap"
@@ -133,42 +144,79 @@ public static partial class IntentParser
 
     [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay)[,\s]+)?(?:(?:moon\s?leap|moon)[,\s]+(?=(?:please\s+)?(?:open|show|launch|go\s+to|bring\s+up)\b))?(?:(?:please\s+)?(?:open|show|launch|go\s+to|bring\s+up)\s+)?(?:the\s+|your\s+)?(?:moon\s?(?:leap|leaps|lip|lips|leaf|light|lit|lead|leave)|moon)(?:['’]s)?\s+(?:settings|preferences|options)(?:\s+(?:page|window|app))?$|^(?:(?:please\s+)?(?:open|show)\s+)?(?:your|moonleap['’]s)\s+settings$", Opt)]
     private static partial Regex OwnSettings();
+    // "type hello world", "Type: Hello, world.", "write see you soon". Not "write a message to Mom": that is a WhatsApp message.
+    [GeneratedRegex(@"^(?:type|dictate|write(?![\s,:]+(?:an?\s+whats\s?app\b|(?:an?\s+)?(?:whats\s?app\s+)?(?:message|text|msg)\b)))(?:[\s,:.\-]+|(?=[""\u201C]))(?<t>\S.*)$", Opt | RegexOptions.Singleline)]
+    private static partial Regex Dictate();
+    /// <summary>Hesitations before the verb only: the words to type are left exactly as heard.</summary>
+    [GeneratedRegex(@"^(?:(?:um+|uh+|er+m?|hmm+|ah+)\b[,.]?\s*)+", Opt)] private static partial Regex LeadingHesitations();
     [GeneratedRegex(@"[\s.,!?;:]+$")] private static partial Regex TrailingPunctuation();
     /// <summary>The recogniser sometimes puts a comma after the verb ("Message, Rien, Class."), which would hide it from every pattern below.</summary>
     [GeneratedRegex(@"^(message|messages|msg|text|messier|messy|massage|send|call|ring|dial|tell|search|google|find|chat|video),\s*", Opt)] private static partial Regex VerbComma();
     /// <summary>"um desktop 1": hesitations are not part of the command, and the patterns here read the raw words.</summary>
     [GeneratedRegex(@"\b(?:um+|uh+|er+m?|hmm+|ah+)\b[,.]?\s*", Opt)] private static partial Regex Hesitations();
-    [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay)[,\s]+)?(?:(?:moonleap|moon\s+leap|moon)[,\s]+)?(?:(?:please|kindly)[,\s]+)?(?:(?:can|could|would|will) you\s+)?(?:(?:i (?:want|need|would like|wanna|['’]d like) you to|go ahead and|let['’]?s|just)\s+)?(?:(?:please|kindly)[,\s]+)?", Opt)]
+    [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay|yo)[,\s]+)?(?:(?:moonleap|moon\s+leap|moon)[,\s]+)?(?:(?:please|pls|plz|kindly)[,\s]+)?(?:(?:can|could|would|will) you\s+)?(?:(?:i (?:want|need|would like|wanna|['’]d like) you to|go ahead and|let['’]?s|just)\s+)?(?:(?:please|pls|plz|kindly)[,\s]+)?", Opt)]
     private static partial Regex LeadingPoliteness();
 
-    public static Intent? Parse(string transcript)
+    public static Intent? Parse(string transcript) => KeepQuestion(transcript, ParseWords(transcript));
+
+    /// <summary>
+    /// The trailing punctuation is stripped before parsing, which would turn "WhatsApp Rahul, are you coming tonight?" into a
+    /// statement. A message that the transcript ends with a "?" or "!" gets it back (unless the text already ends with punctuation).
+    /// </summary>
+    private static Intent? KeepQuestion(string transcript, Intent? intent)
+    {
+        var end = transcript.TrimEnd();
+        if (end.Length == 0 || end[^1] is not ('?' or '!')) return intent;
+        static string With(string text, char mark) => text.Length == 0 || char.IsPunctuation(text[^1]) && text[^1] is not ('"' or '\'' or '”' or '’') ? text : text + mark;
+        return intent switch
+        {
+            WhatsAppMessageIntent m when m.Text.Length > 0 && !char.IsPunctuation(m.Text[^1]) => m with { Text = With(m.Text, end[^1]) },
+            WhatsAppGroupIntent g when g.Text is { Length: > 0 } t && !char.IsPunctuation(t[^1]) => g with { Text = With(t, end[^1]) },
+            _ => intent,
+        };
+    }
+
+    private static Intent? ParseWords(string transcript)
     {
         // Checked before the lead-in is stripped: "moon settings" would otherwise lose "moon" and open Windows Settings.
         if (OwnSettings().IsMatch(TrailingPunctuation().Replace(Hesitations().Replace(transcript, " ").Trim(), ""))) return new MoonLeapSettingsIntent();
+        // Before the trailing punctuation goes: the words to type keep theirs.
+        if (Match(Dictate(), LeadingPoliteness().Replace(LeadingHesitations().Replace(transcript.Trim(), ""), "").Trim()) is { } d
+            && d.Groups["t"].Value.Trim() is { Length: > 0 } words && words.Any(char.IsLetterOrDigit))
+            return new DictateIntent(words);
         var raw = TrailingPunctuation().Replace(LeadingPoliteness().Replace(Hesitations().Replace(transcript, " ").Trim(), ""), "").Trim();
         if (raw.Length == 0) return null;
         raw = HeardAsMessage(VerbComma().Replace(raw, "$1 "));
 
+        // "Go to WhatsApp and message Tarun ...": the app is named first, then the message command.
+        if (ParseViaWhatsApp(raw) is { } via) return via;
         if (ParseDesktop(raw) is { } desktop) return desktop;
+        if (ParseMedia(raw) is { } media) return media;
+        if (ParsePlayMusic(raw) is { } music) return music;
         if (IsShowDesktop(transcript)) return new ShowDesktopIntent();
         if (ParseFiles(raw) is { } files) return files;
-        if (Match(VideoCall(), raw) is { } v1) return new WhatsAppCallIntent(Name(v1, "c"), true);
-        if (Match(VoiceCall(), raw) is { } v2) return new WhatsAppCallIntent(Name(v2, "c"), v2.Groups["v"].Success);
-        if (Match(ComposeThenBody(), raw) is { } k0) return new WhatsAppMessageIntent(Name(k0, "c"), Body(k0));
+        if (Match(VideoCall(), raw) is { } v1) return new WhatsAppCallIntent(Contact(v1), true);
+        if (Match(VoiceCall(), raw) is { } v2) return new WhatsAppCallIntent(Contact(v2), v2.Groups["v"].Success);
+        if (Match(ComposeThenBody(), raw) is { } k0) return new WhatsAppMessageIntent(Contact(k0), Body(k0));
         if (Match(ComposeMessage(), raw) is { } k1)
-            return k1.Groups["m"].Success ? new WhatsAppMessageIntent(Name(k1, "c"), Body(k1)) : new WhatsAppComposeIntent(Name(k1, "c"));
+            return k1.Groups["m"].Success ? new WhatsAppMessageIntent(Contact(k1), Body(k1)) : new WhatsAppComposeIntent(Contact(k1));
         if (Match(MessageGroup(), raw) is { } g1) return new WhatsAppGroupIntent(Name(g1, "g"), Body(g1));
         if (Match(OpenGroup(), raw) is { } g2) return new WhatsAppGroupIntent(Name(g2, "g"), null);
         if (Match(OpenWhatsAppGroup(), raw) is { } g3) return new WhatsAppGroupIntent(Name(g3, "g"), null);
-        if (Match(MessageOnWhatsApp(), raw) is { } m1) return new WhatsAppMessageIntent(Name(m1, "c"), Body(m1));
-        if (Match(SendBodyToOnWhatsApp(), raw) is { } m6) return new WhatsAppMessageIntent(Name(m6, "c"), Body(m6));
-        if (Match(MessageSaying(), raw) is { } m2) return new WhatsAppMessageIntent(Name(m2, "c"), Body(m2));
-        if (Match(MessageSayingBare(), raw) is { } m3) return new WhatsAppMessageIntent(Name(m3, "c"), Body(m3));
-        if (Match(MessageTell(), raw) is { } m4) return new WhatsAppMessageIntent(Name(m4, "c"), Body(m4));
-        if (Match(TellContact(), raw) is { } m5) return new WhatsAppMessageIntent(Name(m5, "c"), Body(m5));
-        if (Match(ComposeOnWhatsApp(), raw) is { } k2) return new WhatsAppComposeIntent(Name(k2, "c"));
-        if (Match(OpenChat(), raw) is { } c1) return new WhatsAppChatIntent(Name(c1, "c"));
-        if (Match(ChatOnWhatsApp(), raw) is { } c2) return new WhatsAppChatIntent(Name(c2, "c"));
+        if (Match(MessageOnWhatsApp(), raw) is { } m1) return new WhatsAppMessageIntent(Contact(m1), Body(m1));
+        if (Match(SendBodyToOnWhatsApp(), raw) is { } m6) return new WhatsAppMessageIntent(Contact(m6), Body(m6));
+        if (Match(MessageSaying(), raw) is { } m2) return new WhatsAppMessageIntent(Contact(m2), Body(m2));
+        if ((Match(MessageQuoted(), raw) ?? Match(MessageLike(), raw)) is { } m7) return new WhatsAppMessageIntent(Contact(m7), Body(m7));
+        if (Match(MessageSayingBare(), raw) is { } m3) return new WhatsAppMessageIntent(Contact(m3), Body(m3));
+        if (Match(MessageTell(), raw) is { } m4) return new WhatsAppMessageIntent(Contact(m4), Body(m4));
+        if (Match(TellContact(), raw) is { } m5) return new WhatsAppMessageIntent(Contact(m5), Body(m5));
+        if ((Match(LetKnow(), raw) ?? Match(AskOnWhatsApp(), raw) ?? Match(AskThenOnWhatsApp(), raw)) is { } m8) return new WhatsAppMessageIntent(Contact(m8), Body(m8));
+        if (Match(ComposeOnWhatsApp(), raw) is { } k2)
+            // "message Tarun I'm late on WhatsApp": the words after the name start like a message.
+            return SplitAtOpener(Contact(k2)) is { } said ? new WhatsAppMessageIntent(said.Contact, said.Text) : new WhatsAppComposeIntent(Contact(k2));
+        if (Match(OpenChat(), raw) is { } c1) return new WhatsAppChatIntent(Contact(c1));
+        if (Match(ChatOnWhatsApp(), raw) is { } c2) return new WhatsAppChatIntent(Contact(c2));
+        if (Match(WhatsAppFirst(), raw) is { } wf && SplitNameAndWords(wf.Groups["w"].Value) is { } first) return new WhatsAppMessageIntent(first.Contact, first.Text);
         if (Match(SearchWhatsApp(), raw) is { } w1) return new WhatsAppSearchIntent(Name(w1, "q"));
         if (Match(SearchForOnWhatsApp(), raw) is { } w2) return new WhatsAppSearchIntent(Name(w2, "q"));
         if (Match(SearchWhatsAppBare(), raw) is not null) return new WhatsAppSearchIntent("");

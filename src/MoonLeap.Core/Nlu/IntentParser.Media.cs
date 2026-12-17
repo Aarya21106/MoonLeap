@@ -1,0 +1,92 @@
+using System.Text.RegularExpressions;
+
+namespace MoonLeap.Core.Nlu;
+
+/// <summary>
+/// Music and media keys: "pause the music", "next song", "turn it up", "play Believer on Spotify". The phrases are explicit on purpose:
+/// bare "stop", "next" and "go back" mean other things ("stop Spotify" quits it, "next desktop" switches desktops), so they are left alone.
+/// </summary>
+public static partial class IntentParser
+{
+    // Matched against TextNormalizer.Normalize: lowercase, no punctuation, politeness gone.
+    private const string MusicThing = @"(?:(?:the|my|this|that|some)\s+)?(?:music|song|songs|track|playback|audio|tunes|video|spotify|youtube|player)";
+
+    [GeneratedRegex(@"^(?:play\s*pause|play\s+or\s+pause|toggle\s+(?:the\s+)?(?:music|playback|play|pause))$")] private static partial Regex MediaPlayPause();
+    [GeneratedRegex(@"^pause(?:\s+(?:it|" + MusicThing + @"))?$")] private static partial Regex MediaPause();
+    [GeneratedRegex(@"^(?:stop\s+(?:playing(?:\s+" + MusicThing + @")?|(?:the|my|this|that)\s+(?:music|song|track|playback|audio)|music|playback)|stop\s+the\s+music\s+playing)$")]
+    private static partial Regex MediaStop();
+    [GeneratedRegex(@"^(?:resume|unpause|un\s+pause)(?:\s+(?:playing|the\s+playback))?(?:\s+(?:it|" + MusicThing + @"))?$|^(?:continue|keep|start)\s+playing(?:\s+(?:it|" + MusicThing + @"))?$|^(?:continue|start)\s+(?:the\s+)?music$|^play(?:\s+(?:it|(?:(?:the|my|some|a|this|that)\s+)?(?:music|song|songs|tunes|playback)))?(?:\s+again)?$|^turn\s+on\s+(?:the\s+|some\s+)?music$")]
+    private static partial Regex MediaPlay();
+    [GeneratedRegex(@"^(?:(?:play\s+(?:the\s+)?)?next\s+(?:song|track)|skip(?:\s+(?:it|this|that|ahead|forward|to\s+(?:the\s+)?next(?:\s+(?:song|track|one))?|(?:this|the|that)\s+(?:song|track|one)))?|change\s+(?:the\s+)?song)$")]
+    private static partial Regex MediaNext();
+    [GeneratedRegex(@"^(?:(?:play\s+(?:the\s+)?)?(?:previous|prev|last)\s+(?:song|track)|go\s+back\s+(?:a|one|to\s+the\s+(?:previous|last))\s+(?:song|track)|back\s+(?:a|one)\s+(?:song|track))$")]
+    private static partial Regex MediaPrevious();
+    [GeneratedRegex(@"^(?:volume\s+up|(?:turn|crank|pump)\s+(?:it|this|that|the\s+(?:volume|music|sound))\s+up|turn\s+up\s+(?:the\s+)?(?:volume|music|sound)|(?:increase|raise)\s+(?:the\s+)?(?:volume|sound)|(?:a\s+(?:bit|little)\s+)?louder|make\s+it\s+louder)$")]
+    private static partial Regex MediaVolumeUp();
+    [GeneratedRegex(@"^(?:volume\s+down|turn\s+(?:it|this|that|the\s+(?:volume|music|sound))\s+down|turn\s+down\s+(?:the\s+)?(?:volume|music|sound)|(?:decrease|lower|reduce)\s+(?:the\s+)?(?:volume|sound)|(?:a\s+(?:bit|little)\s+)?(?:quieter|softer)|make\s+it\s+(?:quieter|softer))$")]
+    private static partial Regex MediaVolumeDown();
+    [GeneratedRegex(@"^(?:un)?mute(?:\s+(?:it|the\s+(?:sound|audio|volume|music|computer|pc|laptop)|sound|audio|volume|music))?$")]
+    private static partial Regex MediaMute();
+
+    private const string PlayerApp = @"(?<app>spotify|you\s?tube(?:\s+music)?)";
+
+    // "open Spotify and play Believer", "go to YouTube, then play lofi beats"
+    [GeneratedRegex(@"^(?:open|launch|start|go\s+to)\s+" + PlayerApp + @"[,.]?\s+(?:and\s+(?:then\s+)?|then\s+)?play\s+(?<q>\S.*)$", Opt)]
+    private static partial Regex OpenPlayerAndPlay();
+
+    // "on Spotify play Believer", "on YouTube, play lofi beats"
+    [GeneratedRegex(@"^(?:on|in|using|with)\s+" + PlayerApp + @"[,]?\s+play\s+(?<q>\S.*)$", Opt)]
+    private static partial Regex OnPlayerPlay();
+
+    // "play Believer on Spotify", "play Believer by Imagine Dragons on YouTube"
+    [GeneratedRegex(@"^play\s+(?<q>\S.*?)\s+(?:on|in|using|with|from|via)\s+" + PlayerApp + @"$", Opt)]
+    private static partial Regex PlayOnPlayer();
+
+    // "play Believer", "play the song Believer", "play me some lofi beats"
+    [GeneratedRegex(@"^play\s+(?<q>\S.*)$", Opt)]
+    private static partial Regex PlayAnything();
+
+    [GeneratedRegex(@"^(?:me\s+)?(?:(?:the|a)\s+(?:song|track|album|playlist)\s+(?:called\s+|named\s+)?|some\s+)", Opt)] private static partial Regex QueryLead();
+    [GeneratedRegex(@"\s+(?:song|track)$", Opt)] private static partial Regex QueryTail();
+
+    /// <summary>"play this music", "play some songs": nothing particular to look for, so it is just the play key.</summary>
+    [GeneratedRegex(@"^(?:(?:me|some|the|my|this|that|a|any|something|anything)\s+)*(?:music|songs?|tracks?|tunes|something|anything|it|playback)?$")]
+    private static partial Regex NothingParticular();
+
+    private static MediaIntent? ParseMedia(string raw)
+    {
+        var n = TextNormalizer.Normalize(raw);
+        if (n.Length == 0) return null;
+        if (MediaPlayPause().IsMatch(n)) return new MediaIntent(MediaAction.PlayPause);
+        if (MediaPause().IsMatch(n)) return new MediaIntent(MediaAction.Pause);
+        if (MediaStop().IsMatch(n)) return new MediaIntent(MediaAction.Stop);
+        if (MediaNext().IsMatch(n)) return new MediaIntent(MediaAction.Next);
+        if (MediaPrevious().IsMatch(n)) return new MediaIntent(MediaAction.Previous);
+        if (MediaPlay().IsMatch(n)) return new MediaIntent(MediaAction.Play);
+        if (MediaVolumeUp().IsMatch(n)) return new MediaIntent(MediaAction.VolumeUp);
+        if (MediaVolumeDown().IsMatch(n)) return new MediaIntent(MediaAction.VolumeDown);
+        if (MediaMute().IsMatch(n)) return new MediaIntent(MediaAction.Mute);
+        return null;
+    }
+
+    /// <summary>
+    /// "play Believer on Spotify". When nothing particular is named: "play me a song" is the play key, "play some music on Spotify" is
+    /// PlayMusicIntent with an empty query (open the app and play), and "open Spotify and play some music" is null, because that is the
+    /// app plus the play key, which CommandSequence splits into two commands.
+    /// </summary>
+    private static Intent? ParsePlayMusic(string raw)
+    {
+        var opened = Match(OpenPlayerAndPlay(), raw);
+        var m = opened ?? Match(OnPlayerPlay(), raw) ?? Match(PlayOnPlayer(), raw) ?? Match(PlayAnything(), raw);
+        if (m is null) return null;
+        string? app = m.Groups["app"].Success
+            ? (m.Groups["app"].Value.StartsWith("spot", StringComparison.OrdinalIgnoreCase) ? "spotify" : "youtube")
+            : null;
+        var query = m.Groups["q"].Value.Trim().Trim('"', '\'', ',', '\u201C', '\u201D', '.', '!', '?').Trim();
+        var stripped = QueryTail().Replace(QueryLead().Replace(query, ""), "").Trim().Trim('"', '\'', '\u201C', '\u201D').Trim();
+        if (stripped.Length > 0) query = stripped;
+        if (NothingParticular().IsMatch(TextNormalizer.Normalize(m.Groups["q"].Value)) || NothingParticular().IsMatch(TextNormalizer.Normalize(query)))
+            return opened is not null ? null : app is null ? new MediaIntent(MediaAction.Play) : new PlayMusicIntent("", app);
+        return new PlayMusicIntent(query, app);
+    }
+}

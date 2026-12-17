@@ -8,10 +8,16 @@ using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace MoonLeap.Platform.Windows.Input;
 
+/// <summary>Which hotkey a signal came from: Ctrl+Win (talk to MoonLeap) or the held dictation key (Right Alt).</summary>
+public enum HotkeySource { Talk, Dictate }
+
+public readonly record struct HotkeySignal(HotkeySource Source, ChordSignal Signal);
+
 /// <summary>
-/// Global Ctrl+Win chord via WH_KEYBOARD_LL. The callback only updates the state machine and enqueues a signal;
-/// it never blocks (Windows unhooks slow low-level hooks). A 0xE8 key tap is injected at chord start so
-/// releasing Win does not open the Start menu.
+/// Global Ctrl+Win chord and the Right Alt dictation key via WH_KEYBOARD_LL. The callback only updates the state machines and
+/// enqueues a signal; it never blocks (Windows unhooks slow low-level hooks). A 0xE8 key tap is injected when either starts, so
+/// releasing Win does not open the Start menu and releasing Alt does not open the app's menu bar. Windows' fake left Ctrl that
+/// comes with AltGr (non-US layouts) is ignored, and AltGr+key typing aborts dictation and passes through untouched.
 /// </summary>
 public sealed class LowLevelHotkeyHook : IDisposable
 {
@@ -19,8 +25,11 @@ public sealed class LowLevelHotkeyHook : IDisposable
     private const uint LlkhfInjected = 0x10;
     private const uint WmKeyDown = 0x0100, WmKeyUp = 0x0101, WmSysKeyDown = 0x0104, WmSysKeyUp = 0x0105;
 
+    private const uint AltGrFakeCtrlScan = 0x21D;
+
     private readonly HotkeyChordMachine _machine = new();
-    private readonly Channel<ChordSignal> _signals = Channel.CreateUnbounded<ChordSignal>(
+    private readonly HoldKeyMachine _hold = new();
+    private readonly Channel<HotkeySignal> _signals = Channel.CreateUnbounded<HotkeySignal>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
     private readonly HOOKPROC _proc; // keep a reference so the delegate is not collected
     private readonly ManualResetEventSlim _ready = new();
@@ -39,7 +48,11 @@ public sealed class LowLevelHotkeyHook : IDisposable
     /// </summary>
     public void CaptureAnswers(Action<bool>? sink) => _answerSink = sink;
 
-    public ChannelReader<ChordSignal> Signals => _signals.Reader;
+    public ChannelReader<HotkeySignal> Signals => _signals.Reader;
+
+    /// <summary>Whether holding Right Alt dictates (Settings → Dictation). Read on every key event.</summary>
+    public bool DictationKeyEnabled { get => _dictationKeyEnabled; set => _dictationKeyEnabled = value; }
+    private volatile bool _dictationKeyEnabled = true;
 
     public void Start()
     {
@@ -95,11 +108,24 @@ public sealed class LowLevelHotkeyHook : IDisposable
                 bool up = wParam == WmKeyUp || wParam == WmSysKeyUp;
                 if (up && _swallowedVk == (int)info.vkCode) { _swallowedVk = 0; return new LRESULT(1); }
                 if (down && TryAnswerKey(info.vkCode)) return new LRESULT(1);
-                if (down || up)
+                bool altGrCtrl = info.vkCode == 0xA2 && info.scanCode == AltGrFakeCtrlScan; // not a real Ctrl press
+                if ((down || up) && !altGrCtrl)
                 {
                     var result = _machine.Process(Classify(info.vkCode), down);
                     if (result.InjectMask) InjectMaskKey();
-                    if (result.Signal != ChordSignal.None) _signals.Writer.TryWrite(result.Signal);
+                    if (result.Signal != ChordSignal.None) _signals.Writer.TryWrite(new HotkeySignal(HotkeySource.Talk, result.Signal));
+                }
+                if (down || up)
+                {
+                    // Always fed, so it knows which keys are held even while dictation is switched off; a start is only
+                    // reported (and the mask key only sent) while it is on. The host ignores an end it never saw start.
+                    var key = altGrCtrl ? HoldKey.Ignore : info.vkCode == 0xA5 ? HoldKey.RightAlt : HoldKey.Other; // VK_RMENU
+                    if (key == HoldKey.RightAlt && down && !_hold.IsActive) _hold.ForgetReleased(vk => Held((int)vk));
+                    var result = _hold.Process(key, down, info.vkCode);
+                    bool on = _dictationKeyEnabled;
+                    if (result.InjectMask && on) InjectMaskKey();
+                    if (result.Signal != ChordSignal.None && (on || result.Signal != ChordSignal.Started))
+                        _signals.Writer.TryWrite(new HotkeySignal(HotkeySource.Dictate, result.Signal));
                 }
             }
         }

@@ -9,7 +9,7 @@ public static partial class TextNormalizer
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
     [GeneratedRegex(@"\b[a-z0-9](?: [a-z0-9])+\b")] private static partial Regex SpacedLetters();
     [GeneratedRegex(@"\b(?:um+|uh+|er+m?|hmm+|ah+)\b")] private static partial Regex Hesitations();
-    [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay) )?(?:(?:moonleap|moon leap|moon) )?(?:(?:please|kindly) )?(?:(?:can|could|would|will) you )?(?:(?:i (?:want|need|would like|wanna|d like) you to|go ahead and|lets|just) )?(?:(?:please|kindly) )?")]
+    [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay|yo) )?(?:(?:moonleap|moon leap|moon) )?(?:(?:please|pls|plz|kindly) )?(?:(?:can|could|would|will) you )?(?:(?:i (?:want|need|would like|wanna|d like) you to|go ahead and|lets|just) )?(?:(?:please|pls|plz|kindly) )?")]
     private static partial Regex LeadingPoliteness();
     [GeneratedRegex(@"(?: (?:please|for me|now|thanks|thank you))+$")] private static partial Regex TrailingPoliteness();
 

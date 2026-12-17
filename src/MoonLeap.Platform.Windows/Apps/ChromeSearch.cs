@@ -17,6 +17,19 @@ public static class ChromeSearch
         Process.Start(psi)?.Dispose();
     }
 
+    /// <summary>Opens an https address in Chrome, or in the default browser when Chrome is not installed.</summary>
+    public static void OpenUrl(string url)
+    {
+        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Only https addresses are opened.", nameof(url));
+        if (FindChrome() is { } chrome)
+        {
+            var psi = new ProcessStartInfo(chrome) { UseShellExecute = false };
+            psi.ArgumentList.Add(url);
+            Process.Start(psi)?.Dispose();
+        }
+        else Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+    }
+
     public static string? FindChrome()
     {
         foreach (var hive in new[] { Registry.LocalMachine, Registry.CurrentUser })

@@ -13,6 +13,9 @@ public sealed record Utterance(float[] Samples, int PreRoll, float Peak, long Re
 {
     /// <summary>Samples recorded from the key press onwards.</summary>
     public int Spoken => Samples.Length - PreRoll;
+
+    /// <summary>What the caller passed to <see cref="PushToTalkRecorder.Begin"/> (for example, that this one is dictation).</summary>
+    public object? Tag { get; init; }
 }
 
 /// <summary>
@@ -50,6 +53,7 @@ public sealed class PushToTalkRecorder : IDisposable
     private long _releasedTicks;
     private float _peak;
     private bool _holdWarm, _disposed;
+    private object? _tag;
 
     /// <param name="minTailMs">Shortest time to keep recording after the release (the user's "release tail" setting).</param>
     /// <param name="warmFor">How long the microphone stays open after a recording, ready for a quick follow-up.</param>
@@ -70,7 +74,8 @@ public sealed class PushToTalkRecorder : IDisposable
     public event Action<float>? Level;
 
     /// <summary>Hotkey down. Throws if the microphone cannot be opened; nothing is being recorded then.</summary>
-    public void Begin()
+    /// <param name="tag">Handed back on the finished <see cref="Utterance"/>, so the caller knows what the recording was for.</param>
+    public void Begin(object? tag = null)
     {
         Utterance? cutShort;
         lock (_micGate)
@@ -86,6 +91,7 @@ public sealed class PushToTalkRecorder : IDisposable
                 _ringCount = 0;
                 _releasedAt = -1;
                 _peak = 0;
+                _tag = tag;
             }
             if (cutShort is not null) _finished.Writer.TryWrite(cutShort);
             try { _mic.Start(); }
@@ -193,7 +199,7 @@ public sealed class PushToTalkRecorder : IDisposable
 
     private Utterance TakeLocked()
     {
-        var taken = new Utterance(_session!.ToArray(), _preRoll, _peak, _releasedAt >= 0 ? _releasedTicks : Stopwatch.GetTimestamp());
+        var taken = new Utterance(_session!.ToArray(), _preRoll, _peak, _releasedAt >= 0 ? _releasedTicks : Stopwatch.GetTimestamp()) { Tag = _tag };
         _session = null;
         _releasedAt = -1;
         _ringCount = 0;

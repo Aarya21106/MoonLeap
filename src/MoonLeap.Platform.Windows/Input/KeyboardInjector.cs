@@ -38,6 +38,29 @@ public static class KeyboardInjector
 
     public static void Enter() => Send(Key(VIRTUAL_KEY.VK_RETURN, false), Key(VIRTUAL_KEY.VK_RETURN, true));
 
+    /// <summary>Shift+Enter: a new line that chat apps do not treat as "send".</summary>
+    public static void ShiftEnter() => Send(
+        Key(VIRTUAL_KEY.VK_SHIFT, false), Key(VIRTUAL_KEY.VK_RETURN, false), Key(VIRTUAL_KEY.VK_RETURN, true), Key(VIRTUAL_KEY.VK_SHIFT, true));
+
+    public static void Backspace(int count)
+    {
+        var inputs = new INPUT[count * 2];
+        for (int i = 0; i < count; i++) { inputs[2 * i] = Key(VIRTUAL_KEY.VK_BACK, false); inputs[2 * i + 1] = Key(VIRTUAL_KEY.VK_BACK, true); }
+        Send(inputs);
+    }
+
+    /// <summary>A media key (play/pause, next, previous, stop): works with Spotify, browsers and most players, whichever is in front.</summary>
+    public static void Media(MediaKey key) => Tap(key switch
+    {
+        MediaKey.PlayPause => VIRTUAL_KEY.VK_MEDIA_PLAY_PAUSE,
+        MediaKey.Next => VIRTUAL_KEY.VK_MEDIA_NEXT_TRACK,
+        MediaKey.Previous => VIRTUAL_KEY.VK_MEDIA_PREV_TRACK,
+        MediaKey.Stop => VIRTUAL_KEY.VK_MEDIA_STOP,
+        MediaKey.VolumeUp => VIRTUAL_KEY.VK_VOLUME_UP,
+        MediaKey.VolumeDown => VIRTUAL_KEY.VK_VOLUME_DOWN,
+        _ => VIRTUAL_KEY.VK_VOLUME_MUTE,
+    });
+
     /// <summary>Ctrl+Alt+/ : WhatsApp Web's own shortcut for its chat search.</summary>
     public static void CtrlAltSlash() => Send(
         Key(VIRTUAL_KEY.VK_CONTROL, false), Key(VIRTUAL_KEY.VK_MENU, false), Key(VIRTUAL_KEY.VK_OEM_2, false),
@@ -75,3 +98,5 @@ public static class KeyboardInjector
 
     private static unsafe void Send(params INPUT[] inputs) => PInvoke.SendInput(inputs, sizeof(INPUT));
 }
+
+public enum MediaKey { PlayPause, Next, Previous, Stop, VolumeUp, VolumeDown, Mute }

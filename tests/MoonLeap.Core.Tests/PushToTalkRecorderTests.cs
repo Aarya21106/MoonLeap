@@ -151,7 +151,7 @@ public class PushToTalkRecorderTests
         var (mic, r) = Create();
         using var _ = r;
         mic.Broken = true;
-        Assert.Throws<InvalidOperationException>(r.Begin);
+        Assert.Throws<InvalidOperationException>(() => r.Begin());
         mic.Broken = false;
         r.Begin();                     // plugged in: works without a restart
         mic.Feed(Join(Tone(300), Noise(200)));

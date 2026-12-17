@@ -119,7 +119,7 @@ internal sealed partial class MoonLeapHost
     {
         bool micSilent = heard.Peak < 0.001f; // under -60 dBFS: muted, unplugged or the wrong input
         Console.WriteLine(micSilent ? "  (no sound from the microphone)" : "  (nothing heard)");
-        notch.Show(NotchKind.Warning, "Didn't catch that", micSilent ? "No sound from the microphone" : "Hold Ctrl+Win and speak");
+        notch.Show(NotchKind.Warning, "Didn't catch that", micSilent ? "No sound from the microphone" : heard.Tag is DictationTarget ? "Hold Right Alt and speak" : "Hold Ctrl+Win and speak");
     }
 
     /// <summary>One finished recording: turn it into text, then give it to whoever is waiting for it (dictation, a question) or queue it as a command.</summary>
@@ -128,7 +128,8 @@ internal sealed partial class MoonLeapHost
         if (heard.Spoken < 4000)
         {
             Console.WriteLine("  (too short, ignored)");
-            if (!notch.Remind("Too short · hold Ctrl+Win while you speak")) notch.Show(NotchKind.Idle);
+            var key = heard.Tag is DictationTarget ? "Right Alt" : "Ctrl+Win";
+            if (!notch.Remind($"Too short · hold {key} while you speak")) notch.Show(NotchKind.Idle);
             return;
         }
 
@@ -164,6 +165,13 @@ internal sealed partial class MoonLeapHost
         if (wavPath is not null) WriteWav(wavPath, new List<float>(audio));
 
         bool blank = string.IsNullOrWhiteSpace(text);
+        if (heard.Tag is DictationTarget target)
+        {
+            // Dictation never becomes a command or an answer: what was said is what gets typed.
+            if (blank) { NothingHeard(heard); return; }
+            await DictateAsync(text, target.Window, target.App);
+            return;
+        }
         if (!blank) notch.Show(NotchKind.Thinking, "Understanding", NotchPolicy.TailForDisplay(text, 40));
         if (HandledAsDictation(text) || HandledAsAnswer(text)) return;
         if (blank) { NothingHeard(heard); return; }

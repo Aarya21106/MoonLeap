@@ -430,4 +430,35 @@ public class ContactSearchTextTests
     [Fact]
     public void AnAmbiguousChildIsNotGuessed() =>
         Assert.Null(FileNames.FindChild(["Invoices 2023", "Invoices 2024"], "inv"));
+
+    [Theory]
+    [InlineData("type hello world", "hello world")]
+    [InlineData("Type: Hello, world.", "Hello, world.")]
+    [InlineData("Type, see you at 5.", "see you at 5.")]
+    [InlineData("dictate I'll be there soon!", "I'll be there soon!")]
+    [InlineData("Write. Thanks for the update.", "Thanks for the update.")]
+    [InlineData("Can you type hello there?", "hello there?")]
+    [InlineData("Um, type, um, hi", "um, hi")]                      // only the hesitation before the verb goes
+    [InlineData("type in chrome", "in chrome")]
+    [InlineData("type message Mom", "message Mom")]                // wins over the WhatsApp shapes
+    [InlineData("type open notepad", "open notepad")]              // and over app commands
+    public void ParsesDictation(string said, string text) =>
+        Assert.Equal(text, Assert.IsType<DictateIntent>(IntentParser.Parse(said)).Text);
+
+    [Theory]
+    [InlineData("type")]
+    [InlineData("Type.")]
+    [InlineData("dictate ...")]
+    [InlineData("typewriter")]
+    [InlineData("typed hello")]
+    [InlineData("write a WhatsApp message to Rahul")]
+    [InlineData("write a message to Mom saying hi")]
+    [InlineData("open Notepad")]
+    [InlineData("Hello, how are you?")]
+    public void DoesNotParseDictation(string said) =>
+        Assert.IsNotType<DictateIntent>(IntentParser.Parse(said));
+
+    [Fact]
+    public void DictationIsNotSplitIntoASequence() =>
+        Assert.Equal(["type open chrome and then close it"], CommandSequence.Split("type open chrome and then close it"));
 }

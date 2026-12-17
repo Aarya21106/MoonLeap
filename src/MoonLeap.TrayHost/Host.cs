@@ -169,6 +169,7 @@ internal sealed partial class MoonLeapHost : IDisposable
         talk = new PushToTalkRecorder(mic, () => Cfg().General.ReleaseTailMs);
         recorder = talk;
         hook = new LowLevelHotkeyHook();
+        hook.DictationKeyEnabled = DictationKeyOn(Cfg());
         hook.Start();
         answerHook = hook;
         // No warm start: the model loads when the hotkey first goes down (about a second, overlapping with speech), so MoonLeap
@@ -189,7 +190,7 @@ internal sealed partial class MoonLeapHost : IDisposable
 
         try
         {
-            await foreach (var signal in hook.Signals.ReadAllAsync(cts.Token)) OnChordSignal(signal);
+            await foreach (var signal in hook.Signals.ReadAllAsync(cts.Token)) OnHotkey(signal);
         }
         catch (OperationCanceledException) { }
     }
@@ -220,6 +221,7 @@ internal sealed partial class MoonLeapHost : IDisposable
                 w.Reconfigure();
                 companion?.SetPaused(paused);
                 companion?.Reconfigure();
+                if (hook is not null) hook.DictationKeyEnabled = DictationKeyOn(cfg);
             };
             paused = !Cfg().General.Enabled;
             w.SetPaused(paused);
@@ -234,6 +236,8 @@ internal sealed partial class MoonLeapHost : IDisposable
             created?.Dispose();
         }
     }
+
+    static bool DictationKeyOn(MoonLeapSettings cfg) => cfg.Dictation.Enabled && cfg.Dictation.HoldKey == DictationHoldKey.RightAlt;
 
     /// <summary>The Moon companion. Optional: if it cannot start, the notch alone shows what MoonLeap is doing.</summary>
     CompanionWindow? StartCompanion()

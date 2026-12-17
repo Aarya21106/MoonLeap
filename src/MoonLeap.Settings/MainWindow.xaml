@@ -20,6 +20,7 @@
         TextOptions.TextHintingMode="Fixed">
     <Window.Resources>
         <local:EqualsToVisibilityConverter x:Key="ShowWhen" />
+        <local:CountToVisibilityConverter x:Key="ShowWhenAny" />
 
         <!-- Value shown next to a slider. -->
         <Style x:Key="SliderValue" TargetType="TextBlock">
@@ -67,6 +68,21 @@
                     <Setter Property="Visibility" Value="Collapsed" />
                 </Trigger>
             </Style.Triggers>
+        </Style>
+
+        <!-- Dictation lists: small column labels above the rows, and the arrow between the two boxes of a row. -->
+        <Style x:Key="ListHeader" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+        </Style>
+        <Style x:Key="RowArrow" TargetType="TextBlock" BasedOn="{StaticResource Text.Icon}">
+            <Setter Property="Text" Value="&#xE72A;" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Margin" Value="0,10,0,0" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
         </Style>
 
         <!-- Mock notch used by the preview. -->
@@ -334,8 +350,199 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- Page: Speech -->
+            <!-- Page: Dictation -->
             <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=3}">
+                <StackPanel Style="{StaticResource PageColumn}">
+                    <TextBlock Text="Dictation" Style="{StaticResource Text.PageTitle}" />
+                    <TextBlock Text="Dictate anywhere: hold Right Alt, speak, and let go. The words are typed where your cursor is. Or hold Ctrl+Win and say “type …”." Style="{StaticResource Text.PageSubtitle}" />
+
+                    <TextBlock Text="Dictation" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Icon="&#xE720;" Title="Dictation" Description="Type with your voice in any app.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding DictationEnabled}" AutomationProperties.Name="Dictation" />
+                            </c:SettingRow>
+                            <c:SettingRow Icon="&#xE92E;" Title="Hold key" Description="Hold it while you speak. Off leaves only “type …”." IsEnabled="{Binding DictationEnabled}">
+                                <ComboBox Width="210" ItemsSource="{x:Static vm:SettingsViewModel.DictationHoldKeyChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding DictationHoldKey}" AutomationProperties.Name="Hold key" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+
+                    <TextBlock Text="Writing" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}" IsEnabled="{Binding DictationEnabled}">
+                        <c:SettingsCard>
+                            <c:SettingRow Icon="&#xE8D2;" Title="Style" Description="Used in every app that has no style of its own below.">
+                                <ComboBox Width="290" ItemsSource="{x:Static vm:SettingsViewModel.DictationStyleChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding DictationStyle}" AutomationProperties.Name="Style" />
+                            </c:SettingRow>
+                            <c:SettingRow Icon="&#xE894;" Title="Remove filler words (um, uh)">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding DictationRemoveFillers}" AutomationProperties.Name="Remove filler words" />
+                            </c:SettingRow>
+                            <c:SettingRow Icon="&#xE8C1;" Title="Spoken punctuation (“comma”, “full stop”, “new line”)">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding DictationSpokenPunctuation}" AutomationProperties.Name="Spoken punctuation" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+
+                    <!-- Style per app: program name, style, remove. -->
+                    <TextBlock Text="Style per app" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}" Padding="16,14" IsEnabled="{Binding DictationEnabled}">
+                        <StackPanel>
+                            <TextBlock Text="Use the app's program name, for example whatsapp, slack, discord, outlook." Style="{StaticResource Text.Caption}" />
+                            <Grid Margin="0,14,0,6" Visibility="{Binding DictationAppStyles.Count, Converter={StaticResource ShowWhenAny}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="42" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Program" Style="{StaticResource ListHeader}" />
+                                <TextBlock Grid.Column="1" Text="Style" Style="{StaticResource ListHeader}" Margin="10,0,0,0" />
+                            </Grid>
+                            <ItemsControl ItemsSource="{Binding DictationAppStyles}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="42" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Text="{Binding App, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" AutomationProperties.Name="Program name" />
+                                            <ComboBox Grid.Column="1" Margin="10,0,0,0" ItemsSource="{x:Static vm:SettingsViewModel.DictationAppStyleChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                                      SelectedValue="{Binding Style}" AutomationProperties.Name="Style for this app" HorizontalAlignment="Stretch" />
+                                            <Button Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Top" Width="34" Height="32" Padding="0" Click="OnRemoveDictationRowClicked" ToolTip="Remove" AutomationProperties.Name="Remove app">
+                                                <TextBlock Text="&#xE74D;" Style="{StaticResource Text.Icon}" FontSize="13" />
+                                            </Button>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Padding="12,5" HorizontalAlignment="Left" Click="OnAddDictationAppClicked" Margin="0,0,16,0" AutomationProperties.Name="Add app">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE710;" Style="{StaticResource Text.Icon}" FontSize="12" Margin="0,0,7,0" />
+                                    <TextBlock Text="Add app" />
+                                </StackPanel>
+                            </Button>
+                                <TextBlock Text="Quick add:" Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <ItemsControl ItemsSource="{x:Static vm:SettingsViewModel.DictationAppSuggestions}" Focusable="False" VerticalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding}" Padding="10,3" Margin="0,2,6,2" FontSize="12" Click="OnSuggestDictationAppClicked"
+                                                    ToolTip="Add with the Chill style" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Snippets: trigger, then the text typed instead. -->
+                    <TextBlock Text="Snippets" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}" Padding="16,14" IsEnabled="{Binding DictationEnabled}">
+                        <StackPanel>
+                            <TextBlock Text="Say the trigger while dictating and the text is typed instead, e.g. “my calendly” → your link." Style="{StaticResource Text.Caption}" />
+                            <Grid Margin="0,14,0,6" Visibility="{Binding DictationSnippets.Count, Converter={StaticResource ShowWhenAny}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200" />
+                                    <ColumnDefinition Width="30" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="42" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="When you say" Style="{StaticResource ListHeader}" />
+                                <TextBlock Grid.Column="2" Text="Type this" Style="{StaticResource ListHeader}" />
+                            </Grid>
+                            <ItemsControl ItemsSource="{Binding DictationSnippets}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="200" />
+                                                <ColumnDefinition Width="30" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="42" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Text="{Binding Trigger, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Top" VerticalContentAlignment="Center" AutomationProperties.Name="Trigger" />
+                                            <TextBlock Grid.Column="1" Style="{StaticResource RowArrow}" />
+                                            <TextBox Grid.Column="2" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap"
+                                                     MaxHeight="140" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Center" AutomationProperties.Name="Snippet text" />
+                                            <Button Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Top" Width="34" Height="32" Padding="0" Click="OnRemoveDictationRowClicked" ToolTip="Remove" AutomationProperties.Name="Remove snippet">
+                                                <TextBlock Text="&#xE74D;" Style="{StaticResource Text.Icon}" FontSize="13" />
+                                            </Button>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Padding="12,5" HorizontalAlignment="Left" Click="OnAddDictationSnippetClicked" Margin="0,8,0,0" AutomationProperties.Name="Add snippet">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE710;" Style="{StaticResource Text.Icon}" FontSize="12" Margin="0,0,7,0" />
+                                    <TextBlock Text="Add snippet" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Custom words: what the speech model hears, and what to write instead. -->
+                    <TextBlock Text="Custom words" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}" Padding="16,14" IsEnabled="{Binding DictationEnabled}">
+                        <StackPanel>
+                            <TextBlock Text="Fix names the speech model gets wrong, e.g. moon leap → MoonLeap." Style="{StaticResource Text.Caption}" />
+                            <Grid Margin="0,14,0,6" Visibility="{Binding DictationWords.Count, Converter={StaticResource ShowWhenAny}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="30" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="42" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Heard" Style="{StaticResource ListHeader}" />
+                                <TextBlock Grid.Column="2" Text="Write" Style="{StaticResource ListHeader}" />
+                            </Grid>
+                            <ItemsControl ItemsSource="{Binding DictationWords}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="30" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="42" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Text="{Binding Heard, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" AutomationProperties.Name="Heard" />
+                                            <TextBlock Grid.Column="1" Style="{StaticResource RowArrow}" />
+                                            <TextBox Grid.Column="2" Text="{Binding Write, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" AutomationProperties.Name="Write" />
+                                            <Button Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Top" Width="34" Height="32" Padding="0" Click="OnRemoveDictationRowClicked" ToolTip="Remove" AutomationProperties.Name="Remove word">
+                                                <TextBlock Text="&#xE74D;" Style="{StaticResource Text.Icon}" FontSize="13" />
+                                            </Button>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Padding="12,5" HorizontalAlignment="Left" Click="OnAddDictationWordClicked" Margin="0,8,0,0" AutomationProperties.Name="Add word">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE710;" Style="{StaticResource Text.Icon}" FontSize="12" Margin="0,0,7,0" />
+                                    <TextBlock Text="Add word" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="Safety" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Padding="14,12" CornerRadius="10" Background="{DynamicResource Brush.AccentSoft}">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Left" Text="&#xEA18;" Style="{StaticResource Text.Icon}" Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Top" Margin="0,1,11,0" />
+                            <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text}"
+                                       Text="MoonLeap never types into password boxes, and only types into the window that was in front when you started speaking. Say “send it” to press Enter, or “scratch that” to remove what was just typed." />
+                        </DockPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Page: Speech -->
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=4}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Speech" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="{Binding SpeechSubtitle}" Style="{StaticResource Text.PageSubtitle}" />
@@ -533,7 +740,7 @@
             </ScrollViewer>
 
             <!-- Page: Commands -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=4}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=5}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Commands" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="Choose what MoonLeap may do. A command that is off is ignored, and the notch tells you why." Style="{StaticResource Text.PageSubtitle}" />
@@ -591,7 +798,7 @@
             </ScrollViewer>
 
             <!-- Page: Command guide: one compact line per command; click a line to open everything about it. -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=5}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=6}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Text="{Binding Guide.Summary}" FontSize="12.5" VerticalAlignment="Bottom" Margin="12,0,0,5" Foreground="{DynamicResource Brush.TextMuted}" />
@@ -693,7 +900,7 @@
             </ScrollViewer>
 
             <!-- Page: Privacy & data -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=6}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=7}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Privacy &amp; data" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="{Binding PrivacySubtitle}" Style="{StaticResource Text.PageSubtitle}" />
@@ -738,7 +945,7 @@
             </ScrollViewer>
 
             <!-- Page: About -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=7}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=8}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="About" Style="{StaticResource Text.PageTitle}" />
 

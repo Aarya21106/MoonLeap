@@ -28,6 +28,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
         new("", "General"),
         new("", "Notch"),
         new("\uE708", "Companion"),
+        new("\uE765", "Dictation"),
         new("", "Speech"),
         new("", "Commands"),
         new("\uE8F1", "Command guide"),
@@ -41,6 +42,11 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     public static readonly IReadOnlyList<Choice> DisplayChoices = [new("Primary display", NotchDisplay.Primary), new("Display with the mouse", NotchDisplay.CursorDisplay)];
     public static readonly IReadOnlyList<Choice> CompanionSizeChoices = [new("Small", CompanionSize.Small), new("Medium", CompanionSize.Medium), new("Large", CompanionSize.Large)];
     public static readonly IReadOnlyList<Choice> CompanionPlacementChoices = [new("Beside the mouse pointer", CompanionPlacement.FollowCursor), new("Bottom-right corner", CompanionPlacement.Corner)];
+    public static readonly IReadOnlyList<Choice> DictationHoldKeyChoices = [new("Right Alt", DictationHoldKey.RightAlt), new("Off (only “type …”)", DictationHoldKey.Off)];
+    public static readonly IReadOnlyList<Choice> DictationStyleChoices = [new("Default — capitals and punctuation", DictationStyle.Default), new("Chill — lowercase, little punctuation", DictationStyle.Chill)];
+    public static readonly IReadOnlyList<Choice> DictationAppStyleChoices = [new("Default", DictationStyle.Default), new("Chill", DictationStyle.Chill)];
+    /// <summary>Quick-add buttons under "Style per app": common chat apps, added with the Chill style.</summary>
+    public static readonly IReadOnlyList<string> DictationAppSuggestions = ["whatsapp", "slack", "discord", "telegram", "outlook"];
     public static readonly IReadOnlyList<Choice> EngineChoices = [new("Local", SpeechEngine.Local), new("Cloud", SpeechEngine.Cloud)];
     public static readonly IReadOnlyList<Choice> CloudModelChoices = [new("Whisper large v3 turbo (fast)", CloudModels.Turbo), new("Whisper large v3 (most accurate)", CloudModels.Large)];
     public static readonly IReadOnlyList<Choice> WhatsAppModeChoices = [new("Automatic", WhatsAppMode.Auto), new("Desktop app", WhatsAppMode.App), new("WhatsApp Web (Chrome)", WhatsAppMode.Web)];
@@ -66,6 +72,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
         foreach (var info in ModelCatalog.All) Models.Add(new ModelItem(info));
         RefreshModels();
         _ = Task.Run(() => ModelInstaller.CleanLeftovers(ModelLocations.UserRoot));
+        RebuildDictationRows();
         Guide = new GuideViewModel(IsEnabled);
         PropertyChanged += (_, e) =>
         {
@@ -123,6 +130,73 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     public CompanionSize CompanionSize { get => _s.Companion.Size; set => Set(_s.Companion.Size, value, v => _s.Companion.Size = v); }
     public CompanionPlacement CompanionPlacement { get => _s.Companion.Placement; set => Set(_s.Companion.Placement, value, v => _s.Companion.Placement = v); }
     public bool CompanionMotion { get => _s.Companion.Motion; set => Set(_s.Companion.Motion, value, v => _s.Companion.Motion = v); }
+
+    // ---- Dictation ----
+
+    public bool DictationEnabled { get => _s.Dictation.Enabled; set => Set(_s.Dictation.Enabled, value, v => _s.Dictation.Enabled = v); }
+    public DictationHoldKey DictationHoldKey { get => _s.Dictation.HoldKey; set => Set(_s.Dictation.HoldKey, value, v => _s.Dictation.HoldKey = v); }
+    public DictationStyle DictationStyle { get => _s.Dictation.Style; set => Set(_s.Dictation.Style, value, v => _s.Dictation.Style = v); }
+    public bool DictationRemoveFillers { get => _s.Dictation.RemoveFillers; set => Set(_s.Dictation.RemoveFillers, value, v => _s.Dictation.RemoveFillers = v); }
+    public bool DictationSpokenPunctuation { get => _s.Dictation.SpokenPunctuation; set => Set(_s.Dictation.SpokenPunctuation, value, v => _s.Dictation.SpokenPunctuation = v); }
+
+    // The lists edit _s.Dictation in place; blank rows are kept while editing and dropped by MoonLeapSettings.Normalize on load.
+    public ObservableCollection<DictationAppStyleRow> DictationAppStyles { get; } = [];
+    public ObservableCollection<DictationSnippetRow> DictationSnippets { get; } = [];
+    public ObservableCollection<DictationWordRow> DictationWords { get; } = [];
+
+    public void AddDictationApp(string app = "", DictationStyle style = DictationStyle.Default)
+    {
+        var model = new DictationAppStyle { App = app, Style = style };
+        _s.Dictation.AppStyles.Add(model);
+        DictationAppStyles.Add(new DictationAppStyleRow(model, QueueSave));
+        QueueSave();
+    }
+
+    /// <summary>Quick add from the suggestions: an app that is already listed is left as it is.</summary>
+    public void SuggestDictationApp(string app)
+    {
+        if (_s.Dictation.AppStyles.Any(a => string.Equals(a.App.Trim(), app, StringComparison.OrdinalIgnoreCase))) return;
+        AddDictationApp(app, DictationStyle.Chill);
+    }
+
+    public void AddDictationSnippet()
+    {
+        var model = new DictationSnippet();
+        _s.Dictation.Snippets.Add(model);
+        DictationSnippets.Add(new DictationSnippetRow(model, QueueSave));
+        QueueSave();
+    }
+
+    public void AddDictationWord()
+    {
+        var model = new DictationWord();
+        _s.Dictation.Words.Add(model);
+        DictationWords.Add(new DictationWordRow(model, QueueSave));
+        QueueSave();
+    }
+
+    public void RemoveDictationRow(DictationRow row)
+    {
+        var removed = row switch
+        {
+            DictationAppStyleRow a => DictationAppStyles.Remove(a) & _s.Dictation.AppStyles.Remove(a.Model),
+            DictationSnippetRow x => DictationSnippets.Remove(x) & _s.Dictation.Snippets.Remove(x.Model),
+            DictationWordRow w => DictationWords.Remove(w) & _s.Dictation.Words.Remove(w.Model),
+            _ => false,
+        };
+        if (removed) QueueSave();
+    }
+
+    /// <summary>Builds the list rows again after the whole settings object was replaced (load, reload, reset).</summary>
+    private void RebuildDictationRows()
+    {
+        DictationAppStyles.Clear();
+        foreach (var a in _s.Dictation.AppStyles) DictationAppStyles.Add(new DictationAppStyleRow(a, QueueSave));
+        DictationSnippets.Clear();
+        foreach (var x in _s.Dictation.Snippets) DictationSnippets.Add(new DictationSnippetRow(x, QueueSave));
+        DictationWords.Clear();
+        foreach (var w in _s.Dictation.Words) DictationWords.Add(new DictationWordRow(w, QueueSave));
+    }
 
     // ---- Speech ----
 
@@ -248,6 +322,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     public void ResetToDefaults()
     {
         _s = new MoonLeapSettings();
+        RebuildDictationRows();
         Raise(string.Empty); // every property changed
         ThemeChanged?.Invoke(_s.General.Theme);
         QueueSave();
@@ -368,6 +443,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
         if (loaded.ToJson() == _s.ToJson()) return;
         var themeChanged = loaded.General.Theme != _s.General.Theme;
         _s = loaded;
+        RebuildDictationRows();
         Raise(string.Empty);
         if (themeChanged) ThemeChanged?.Invoke(_s.General.Theme);
     }

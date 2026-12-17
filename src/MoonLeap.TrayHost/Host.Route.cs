@@ -142,6 +142,10 @@ internal sealed partial class MoonLeapHost
                 await PlayMusicAsync(play, transcript);
                 break;
 
+            case DictateIntent when origin != MoonLeap.Core.Safety.ActionOrigin.Reflex:
+                Console.WriteLine("  Refused: a brain's rewrite may not type text; say \"type …\" yourself.");
+                break;
+
             case DictateIntent dictate:
                 if (!Cfg().Dictation.Enabled)
                 {
@@ -174,6 +178,7 @@ internal sealed partial class MoonLeapHost
 
             default:
                 if (await TryTypeInChatAsync(transcript)) break;
+                if (await TryBrainRewriteAsync(transcript)) break;
                 var shown = transcript.Trim();
                 Console.WriteLine($"  -> NotUnderstood: that was not a command I know{(shown.Length <= 60 ? $" (\"{shown}\")" : "")}.");
                 notch.Show(NotchKind.Warning, shown.Length == 0 ? "Didn't catch that" : "Not a command I know", NotchPolicy.TailForDisplay(shown, 40));

@@ -94,6 +94,7 @@ internal sealed partial class MoonLeapHost
                 notch.Show(NotchKind.Error, "Not found", NotchPolicy.TailForDisplay(result.Message, 44));
                 break;
             case InterpretationKind.NotUnderstood:
+                if (await TryBrainRewriteAsync(transcript)) break;
                 notch.Show(NotchKind.Warning, "Didn't catch that", NotchPolicy.TailForDisplay(transcript, 40));
                 break;
             case InterpretationKind.Execute:
@@ -128,19 +129,23 @@ internal sealed partial class MoonLeapHost
         {
             Console.WriteLine($"  (dry run) would {verb}: {string.Join(", ", apps.Select(a => a.DisplayName))}");
             foreach (var app in apps)
-                Console.WriteLine($"  (dry run) safety gate for {app.DisplayName}: {Describe(SafetyGate.Evaluate(new(SafetyGate.KindOf(verb), app.Id, Name: app.DisplayName)))}");
+                Console.WriteLine($"  (dry run) safety gate for {app.DisplayName}: {Describe(SafetyGate.Evaluate(new(SafetyGate.KindOf(verb), app.Id, Origin: origin, Name: app.DisplayName)))}");
             return;
         }
         foreach (var app in apps)
         {
             if (SystemSettings.FromEntry(app) is { } tool) { await ExecuteSettingsAsync(tool, verb != CommandVerb.Open); continue; }
             // Refusals happen here, before anything starts; questions are asked at the step that needs them (force close, administrator).
-            if (SafetyGate.Evaluate(new(SafetyGate.KindOf(verb), app.Id, Name: app.DisplayName)) is { Denied: true } refused)
+            var gate = SafetyGate.Evaluate(new(SafetyGate.KindOf(verb), app.Id, Origin: origin, Name: app.DisplayName));
+            if (gate.Denied)
             {
-                Console.WriteLine($"  Refused: {refused.Reason}");
-                notch.Show(NotchKind.Warning, "Not allowed", NotchPolicy.TailForDisplay(refused.Reason, 44));
+                Console.WriteLine($"  Refused: {gate.Reason}");
+                notch.Show(NotchKind.Warning, "Not allowed", NotchPolicy.TailForDisplay(gate.Reason, 44));
                 continue;
             }
+            // A brain's rewrite may close something only after a yes (force close and administrator ask at their own step below).
+            if (gate.NeedsConfirmation && origin != ActionOrigin.Reflex && verb is CommandVerb.Close or CommandVerb.Quit
+                && !await AskAsync($"{verb.ToString().ToLowerInvariant()} {app.DisplayName}?")) continue;
             if (Cfg().Privacy.RememberUsage) usage.Record(app.DisplayName); // remembered as a hint for which app a mishearing probably meant
             switch (verb)
             {

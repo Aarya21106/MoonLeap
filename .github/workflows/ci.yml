@@ -77,7 +77,9 @@ jobs:
       - name: Test
         # The unit tests need no speech model and no microphone. A test that hangs is named after five minutes
         # (with a small dump of the test host) instead of the job timing out in silence.
-        run: dotnet test tests/MoonLeap.Core.Tests/MoonLeap.Core.Tests.csproj -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type mini --logger trx --results-directory artifacts/TestResults
+        run: |
+          dotnet test tests/MoonLeap.Core.Tests/MoonLeap.Core.Tests.csproj -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type mini --logger trx --results-directory artifacts/TestResults
+          dotnet test tests/MoonLeap.Brain.Tests/MoonLeap.Brain.Tests.csproj -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type mini --logger trx --results-directory artifacts/TestResults
       - name: Keep the test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

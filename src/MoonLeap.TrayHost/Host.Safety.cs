@@ -5,12 +5,16 @@ namespace MoonLeap.TrayHost;
 
 internal sealed partial class MoonLeapHost
 {
+    /// <summary>Who the command being handled came from: the user's own words (Reflex) or a brain's rewrite of them (Agent).</summary>
+    ActionOrigin origin = ActionOrigin.Reflex;
+
     /// <summary>
     /// Runs an action past <see cref="SafetyGate"/>: Deny is reported and refused, Confirm asks <paramref name="question"/>,
     /// Allow goes ahead. True only when the action may run.
     /// </summary>
     async Task<bool> PassGateAsync(ActionRecord action, string question, bool sticky = false)
     {
+        action = action with { Origin = origin }; // a brain's rewrite is an untrusted plan: closing asks first, for example
         var verdict = SafetyGate.Evaluate(action);
         if (verdict.Denied)
         {

@@ -85,6 +85,38 @@
             <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
         </Style>
 
+        <!-- Brains: muted hint inside an empty address box, the red line under a wrong address, and the coloured dot of a test result. -->
+        <local:InverseBoolToVisibilityConverter x:Key="HideWhenTrue" />
+        <Style x:Key="InputPlaceholder" TargetType="TextBlock">
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="11,0,32,0" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+        </Style>
+        <Style x:Key="InputError" TargetType="TextBlock">
+            <Setter Property="Margin" Value="2,6,0,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Danger}" />
+        </Style>
+        <!-- The long Mode labels fit while the window is wide; narrow, the box gives the title room and the list still shows them whole. -->
+        <Style x:Key="BrainModeBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter Property="Width" Value="420" />
+            <Style.Triggers>
+                <Trigger Property="c:Responsive.IsCompact" Value="True">
+                    <Setter Property="Width" Value="340" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="TestDot" TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+            <Setter Property="Fill" Value="{DynamicResource Brush.Danger}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding TestOk}" Value="True"><Setter Property="Fill" Value="{DynamicResource Brush.Success}" /></DataTrigger>
+                <DataTrigger Binding="{Binding IsTesting}" Value="True"><Setter Property="Fill" Value="{DynamicResource Brush.TextMuted}" /></DataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <!-- Mock notch used by the preview. -->
         <Style x:Key="MockNotch" TargetType="Border">
             <Setter Property="Background" Value="#FF000000" />
@@ -541,8 +573,199 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- Page: Speech -->
+            <!-- Page: Brains -->
             <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=4}">
+                <StackPanel Style="{StaticResource PageColumn}">
+                    <TextBlock Text="Brains" Style="{StaticResource Text.PageTitle}" />
+                    <TextBlock Text="Brains help MoonLeap with sentences its built-in rules don't understand. Local brains run on this PC for free; cloud brains use your own API key. Nothing leaves your PC unless you allow it." Style="{StaticResource Text.PageSubtitle}" />
+
+                    <TextBlock Text="Brains" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Icon="&#xEA80;" Title="Use brains" Description="Off: MoonLeap uses only its built-in rules.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding BrainsEnabled}" AutomationProperties.Name="Use brains" />
+                            </c:SettingRow>
+                            <c:SettingRow Icon="&#xE897;" Title="Use a brain when MoonLeap doesn't understand" Description="The brain turns the sentence into a command MoonLeap knows." IsEnabled="{Binding BrainsEnabled}">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding BrainUnderstandFallback}" AutomationProperties.Name="Use a brain when MoonLeap doesn't understand" />
+                            </c:SettingRow>
+                            <c:SettingRow Icon="&#xE8AB;" Title="Mode" IsEnabled="{Binding BrainsEnabled}">
+                                <ComboBox Style="{StaticResource BrainModeBox}" ItemsSource="{x:Static vm:SettingsViewModel.BrainModeChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding BrainMode}" AutomationProperties.Name="Mode" />
+                            </c:SettingRow>
+                            <c:SettingRow Icon="&#xE753;" Title="Allow cloud brains" Description="Off: nothing is ever sent to the cloud." IsEnabled="{Binding BrainsEnabled}">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding BrainAllowCloud}" AutomationProperties.Name="Allow cloud brains" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+
+                    <Border Margin="0,14,0,0" Padding="14,11" CornerRadius="10" Background="{DynamicResource Brush.WarningSoft}"
+                            Visibility="{Binding BrainCloudOnlyBlocked, Converter={StaticResource BoolToVisibility}}">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Left" Text="&#xE7BA;" Style="{StaticResource Text.Icon}" Foreground="{DynamicResource Brush.Warning}" Margin="0,0,11,0" />
+                            <TextBlock Text="Cloud only needs “Allow cloud brains” turned on. Until then MoonLeap uses no brain at all." TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text}" />
+                        </DockPanel>
+                    </Border>
+
+                    <StackPanel IsEnabled="{Binding BrainsEnabled}">
+                        <!-- Local brain: a server on this PC. -->
+                        <TextBlock Text="Local brain (on this PC)" Style="{StaticResource Text.GroupTitle}" />
+                        <Border Style="{StaticResource Card}" IsEnabled="{Binding BrainLocalUsable}">
+                            <c:SettingsCard DataContext="{Binding LocalBrain}">
+                                <c:SettingRow Icon="&#xE977;" Title="Program" Description="The app that runs the model on this PC.">
+                                    <ComboBox Width="210" ItemsSource="{Binding ProviderChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                              SelectedValue="{Binding Provider}" AutomationProperties.Name="Local brain program" />
+                                </c:SettingRow>
+                                <c:SettingRow Icon="&#xE774;" Title="Address" Description="Leave empty for the usual address.">
+                                    <StackPanel Width="290">
+                                        <Grid>
+                                            <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" AutomationProperties.Name="Local brain address" />
+                                            <TextBlock Text="{Binding AddressPlaceholder}" Style="{StaticResource InputPlaceholder}"
+                                                       Visibility="{Binding ShowAddressPlaceholder, Converter={StaticResource BoolToVisibility}}" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding AddressError}" Style="{StaticResource InputError}"
+                                                   Visibility="{Binding HasAddressError, Converter={StaticResource BoolToVisibility}}" />
+                                    </StackPanel>
+                                </c:SettingRow>
+                                <c:SettingRow Icon="&#xE950;" Title="Model" Description="{Binding ModelHint}">
+                                    <StackPanel Width="290">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="Test" Padding="12,5" Margin="8,0,0,0" IsEnabled="{Binding CanTest}" Click="OnTestLocalBrainClicked"
+                                                    ToolTip="Find the installed models and check that the brain replies" AutomationProperties.Name="Test the local brain" />
+                                            <ComboBox IsEditable="True" ItemsSource="{Binding Models}" Text="{Binding Model, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Local brain model" />
+                                        </DockPanel>
+                                        <DockPanel Margin="0,8,0,0" Visibility="{Binding HasTestStatus, Converter={StaticResource BoolToVisibility}}">
+                                            <Ellipse DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,6,7,0" Style="{StaticResource TestDot}" />
+                                            <TextBlock Text="{Binding TestStatus}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
+                                        </DockPanel>
+                                    </StackPanel>
+                                </c:SettingRow>
+                            </c:SettingsCard>
+                        </Border>
+                        <TextBlock Text="{Binding BrainLocalNote}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="2,10,0,0"
+                                   Visibility="{Binding BrainLocalUsable, Converter={StaticResource HideWhenTrue}}" />
+
+                        <!-- Cloud brain: the user's own key. -->
+                        <TextBlock Text="Cloud brain (your own key)" Style="{StaticResource Text.GroupTitle}" />
+                        <Border Style="{StaticResource Card}" IsEnabled="{Binding BrainCloudUsable}">
+                            <c:SettingsCard DataContext="{Binding CloudBrain}">
+                                <c:SettingRow Icon="&#xE753;" Title="Provider" Description="Used for harder sentences, with your own API key.">
+                                    <ComboBox Width="210" ItemsSource="{Binding ProviderChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                              SelectedValue="{Binding Provider}" AutomationProperties.Name="Cloud brain provider" />
+                                </c:SettingRow>
+                                <c:SettingRow Icon="&#xE192;" Title="{Binding KeyTitle}" Description="{Binding KeyDescription}">
+                                    <WrapPanel HorizontalAlignment="Right">
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center">
+                                            <Ellipse>
+                                                <Ellipse.Style>
+                                                    <Style TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding KeyOk}" Value="True"><Setter Property="Fill" Value="{DynamicResource Brush.Success}" /></DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Ellipse.Style>
+                                            </Ellipse>
+                                            <TextBlock Text="{Binding KeyStatus}" Style="{StaticResource StatusText}" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <PasswordBox x:Name="BrainKeyBox" Width="180" VerticalContentAlignment="Center" AutomationProperties.Name="Cloud brain API key" />
+                                            <Button Content="Save" Padding="12,5" Margin="8,0,0,0" Click="OnSaveBrainKeyClicked" AutomationProperties.Name="Save the cloud brain key" />
+                                            <Button Content="Remove" Padding="12,5" Margin="6,0,0,0" Click="OnRemoveBrainKeyClicked" AutomationProperties.Name="Remove the cloud brain key"
+                                                    Visibility="{Binding HasKey, Converter={StaticResource BoolToVisibility}}" />
+                                        </StackPanel>
+                                    </WrapPanel>
+                                </c:SettingRow>
+                                <c:SettingRow Icon="&#xE774;" Title="Address" Description="Your server's OpenAI-compatible address."
+                                              Visibility="{Binding ShowsAddress, Converter={StaticResource BoolToVisibility}}">
+                                    <StackPanel Width="290">
+                                        <Grid>
+                                            <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" AutomationProperties.Name="Custom brain address" />
+                                            <TextBlock Text="{Binding AddressPlaceholder}" Style="{StaticResource InputPlaceholder}"
+                                                       Visibility="{Binding ShowAddressPlaceholder, Converter={StaticResource BoolToVisibility}}" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding AddressError}" Style="{StaticResource InputError}"
+                                                   Visibility="{Binding HasAddressError, Converter={StaticResource BoolToVisibility}}" />
+                                    </StackPanel>
+                                </c:SettingRow>
+                                <c:SettingRow Icon="&#xE950;" Title="Model" Description="{Binding ModelHint}">
+                                    <StackPanel Width="290">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="Test" Padding="12,5" Margin="8,0,0,0" IsEnabled="{Binding CanTest}" Click="OnTestCloudBrainClicked"
+                                                    ToolTip="List the provider's models and check that the brain replies" AutomationProperties.Name="Test the cloud brain" />
+                                            <ComboBox IsEditable="True" ItemsSource="{Binding Models}" Text="{Binding Model, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Cloud brain model" />
+                                        </DockPanel>
+                                        <DockPanel Margin="0,8,0,0" Visibility="{Binding HasTestStatus, Converter={StaticResource BoolToVisibility}}">
+                                            <Ellipse DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,6,7,0" Style="{StaticResource TestDot}" />
+                                            <TextBlock Text="{Binding TestStatus}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
+                                        </DockPanel>
+                                    </StackPanel>
+                                </c:SettingRow>
+                            </c:SettingsCard>
+                        </Border>
+                        <TextBlock Text="{Binding BrainCloudNote}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="2,10,0,0"
+                                   Visibility="{Binding BrainCloudUsable, Converter={StaticResource HideWhenTrue}}" />
+
+                        <!-- Privacy apps: one program name per row. -->
+                        <TextBlock Text="Privacy apps" Style="{StaticResource Text.GroupTitle}" />
+                        <Border Style="{StaticResource Card}" Padding="16,14">
+                            <StackPanel>
+                                <TextBlock Text="Programs whose words never go to the cloud, e.g. password managers or banking apps." Style="{StaticResource Text.Caption}" TextWrapping="Wrap" />
+                                <Grid Margin="0,14,0,6" Visibility="{Binding BrainPrivacyApps.Count, Converter={StaticResource ShowWhenAny}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="42" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Program" Style="{StaticResource ListHeader}" />
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding BrainPrivacyApps}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="42" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Text="{Binding App, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" AutomationProperties.Name="Program name" />
+                                                <Button Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top" Width="34" Height="32" Padding="0" Click="OnRemoveDictationRowClicked" ToolTip="Remove" AutomationProperties.Name="Remove program">
+                                                    <TextBlock Text="&#xE74D;" Style="{StaticResource Text.Icon}" FontSize="13" />
+                                                </Button>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Padding="12,5" HorizontalAlignment="Left" Click="OnAddBrainPrivacyAppClicked" Margin="0,8,0,0" AutomationProperties.Name="Add program">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE710;" Style="{StaticResource Text.Icon}" FontSize="12" Margin="0,0,7,0" />
+                                        <TextBlock Text="Add program" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="Limits" Style="{StaticResource Text.GroupTitle}" />
+                        <Border Style="{StaticResource Card}">
+                            <c:SettingsCard>
+                                <c:SettingRow Icon="&#xE8EF;" Title="Daily cloud limit" Description="Tokens per day. Past it, MoonLeap uses only local brains.">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Slider Width="170" Minimum="0" Maximum="1000000" TickFrequency="10000" SmallChange="10000" LargeChange="100000" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                                Value="{Binding BrainDailyCloudTokens}" AutomationProperties.Name="Daily cloud limit" />
+                                        <TextBlock Style="{StaticResource SliderValue}" Width="84" Text="{Binding BrainDailyCloudTokensText}" />
+                                    </StackPanel>
+                                </c:SettingRow>
+                                <c:SettingRow Icon="&#xE916;" Title="Wait for a brain" Description="Then MoonLeap gives up on that brain.">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Slider Width="170" Minimum="5" Maximum="60" TickFrequency="5" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                                Value="{Binding BrainTimeoutSeconds}" AutomationProperties.Name="Wait for a brain" />
+                                        <TextBlock Style="{StaticResource SliderValue}" Width="84" Text="{Binding BrainTimeoutSeconds, StringFormat={}{0} s}" />
+                                    </StackPanel>
+                                </c:SettingRow>
+                            </c:SettingsCard>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Page: Speech -->
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=5}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Speech" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="{Binding SpeechSubtitle}" Style="{StaticResource Text.PageSubtitle}" />
@@ -740,7 +963,7 @@
             </ScrollViewer>
 
             <!-- Page: Commands -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=5}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=6}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Commands" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="Choose what MoonLeap may do. A command that is off is ignored, and the notch tells you why." Style="{StaticResource Text.PageSubtitle}" />
@@ -798,7 +1021,7 @@
             </ScrollViewer>
 
             <!-- Page: Command guide: one compact line per command; click a line to open everything about it. -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=6}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=7}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Text="{Binding Guide.Summary}" FontSize="12.5" VerticalAlignment="Bottom" Margin="12,0,0,5" Foreground="{DynamicResource Brush.TextMuted}" />
@@ -900,7 +1123,7 @@
             </ScrollViewer>
 
             <!-- Page: Privacy & data -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=7}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=8}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Privacy &amp; data" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="{Binding PrivacySubtitle}" Style="{StaticResource Text.PageSubtitle}" />
@@ -945,7 +1168,7 @@
             </ScrollViewer>
 
             <!-- Page: About -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=8}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=9}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="About" Style="{StaticResource Text.PageTitle}" />
 

@@ -21,7 +21,7 @@ public sealed record NavPage(string Glyph, string Title);
 /// Everything the settings window binds to. Each property reads and writes the shared <see cref="MoonLeapSettings"/>;
 /// a change is saved to settings.json after a short pause, and the running MoonLeap picks it up from the file.
 /// </summary>
-public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
+public sealed partial class SettingsViewModel : INotifyPropertyChanged, IDisposable
 {
     public static readonly IReadOnlyList<NavPage> Pages =
     [
@@ -29,6 +29,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
         new("", "Notch"),
         new("\uE708", "Companion"),
         new("\uE765", "Dictation"),
+        new("\uEA80", "Brains"),
         new("", "Speech"),
         new("", "Commands"),
         new("\uE8F1", "Command guide"),
@@ -73,6 +74,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
         RefreshModels();
         _ = Task.Run(() => ModelInstaller.CleanLeftovers(ModelLocations.UserRoot));
         RebuildDictationRows();
+        RebuildBrainRows();
         Guide = new GuideViewModel(IsEnabled);
         PropertyChanged += (_, e) =>
         {
@@ -182,6 +184,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
             DictationAppStyleRow a => DictationAppStyles.Remove(a) & _s.Dictation.AppStyles.Remove(a.Model),
             DictationSnippetRow x => DictationSnippets.Remove(x) & _s.Dictation.Snippets.Remove(x.Model),
             DictationWordRow w => DictationWords.Remove(w) & _s.Dictation.Words.Remove(w.Model),
+            BrainPrivacyAppRow p => RemoveBrainPrivacyApp(p),
             _ => false,
         };
         if (removed) QueueSave();
@@ -323,6 +326,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     {
         _s = new MoonLeapSettings();
         RebuildDictationRows();
+        RebuildBrainRows();
         Raise(string.Empty); // every property changed
         ThemeChanged?.Invoke(_s.General.Theme);
         QueueSave();
@@ -444,6 +448,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
         var themeChanged = loaded.General.Theme != _s.General.Theme;
         _s = loaded;
         RebuildDictationRows();
+        RebuildBrainRows();
         Raise(string.Empty);
         if (themeChanged) ThemeChanged?.Invoke(_s.General.Theme);
     }
@@ -451,6 +456,7 @@ public sealed class SettingsViewModel : INotifyPropertyChanged, IDisposable
     public void Dispose()
     {
         _installCts?.Cancel();
+        CancelBrainTests();
         if (_saveTimer.IsEnabled) SaveNow(); // do not lose the last change when the window closes
         _store.Dispose();
     }

@@ -141,6 +141,39 @@ public sealed class DictationSettings
     public List<DictationWord> Words { get; set; } = [];
 }
 
+/// <summary>Auto: local for what it can do, the cloud for harder things (only if allowed). The other two never mix.</summary>
+public enum BrainMode { Auto, LocalOnly, CloudOnly }
+
+/// <summary>Every brain MoonLeap can use. The first three run on this PC; the rest need the user's own API key.</summary>
+public enum BrainProvider { Ollama, LmStudio, LlamaServer, Groq, OpenAI, OpenRouter, Gemini, Anthropic, Custom }
+
+/// <summary>A provider's chosen model and, for local servers and Custom, its address. Empty means the provider's default.</summary>
+public sealed class BrainProviderSettings
+{
+    public BrainProvider Provider { get; set; }
+    public string Model { get; set; } = "";
+    public string BaseUrl { get; set; } = "";
+}
+
+public sealed class BrainSettings
+{
+    public bool Enabled { get; set; } = true;
+    public BrainMode Mode { get; set; } = BrainMode.Auto;
+    /// <summary>Off until the user turns it on: nothing leaves the PC by default.</summary>
+    public bool AllowCloud { get; set; }
+    public BrainProvider LocalProvider { get; set; } = BrainProvider.Ollama;
+    public BrainProvider CloudProvider { get; set; } = BrainProvider.Groq;
+    public List<BrainProviderSettings> Providers { get; set; } = [];
+    /// <summary>Programs (process names) whose screen and words never go to the cloud, whatever the mode.</summary>
+    public List<string> PrivacyApps { get; set; } = ["1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "enpass"];
+    /// <summary>Cloud tokens allowed per day; past it, only local brains are used.</summary>
+    public int DailyCloudTokens { get; set; } = 100_000;
+    /// <summary>When the rules do not understand a sentence, ask a brain to turn it into a known command.</summary>
+    public bool UnderstandFallback { get; set; } = true;
+    public int TimeoutSeconds { get; set; } = 20;
+    public int MaxSteps { get; set; } = 12;
+}
+
 public sealed class PrivacySettings
 {
     public DebugAudioMode DebugAudio { get; set; } = DebugAudioMode.Off;
@@ -156,12 +189,19 @@ public sealed class MoonLeapSettings
     public SpeechSettings Speech { get; set; } = new();
     public CommandSettings Commands { get; set; } = new();
     public DictationSettings Dictation { get; set; } = new();
+    public BrainSettings Brains { get; set; } = new();
     public PrivacySettings Privacy { get; set; } = new();
 
     /// <summary>Clamps values to the ranges the UI offers, so a hand-edited file cannot break the app.</summary>
     public MoonLeapSettings Normalize()
     {
-        General ??= new(); Notch ??= new(); Companion ??= new(); Speech ??= new(); Commands ??= new(); Privacy ??= new(); Dictation ??= new();
+        General ??= new(); Notch ??= new(); Companion ??= new(); Speech ??= new(); Commands ??= new(); Privacy ??= new(); Dictation ??= new(); Brains ??= new();
+        Brains.Providers = (Brains.Providers ?? []).Where(b => b is not null).GroupBy(b => b.Provider).Select(g => g.Last()).ToList();
+        foreach (var b in Brains.Providers) { b.Model = (b.Model ?? "").Trim(); b.BaseUrl = (b.BaseUrl ?? "").Trim(); }
+        Brains.PrivacyApps = (Brains.PrivacyApps ?? []).Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(200).ToList();
+        Brains.DailyCloudTokens = Math.Clamp(Brains.DailyCloudTokens, 0, 10_000_000);
+        Brains.TimeoutSeconds = Math.Clamp(Brains.TimeoutSeconds, 3, 120);
+        Brains.MaxSteps = Math.Clamp(Brains.MaxSteps, 1, 50);
         Dictation.AppStyles = (Dictation.AppStyles ?? []).Where(a => a is not null && !string.IsNullOrWhiteSpace(a.App)).Take(200).ToList();
         Dictation.Snippets = (Dictation.Snippets ?? []).Where(x => x is not null && !string.IsNullOrWhiteSpace(x.Trigger) && x.Text is not null).Take(500).ToList();
         Dictation.Words = (Dictation.Words ?? []).Where(w => w is not null && !string.IsNullOrWhiteSpace(w.Heard) && w.Write is not null).Take(500).ToList();

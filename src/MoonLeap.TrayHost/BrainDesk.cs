@@ -1,0 +1,114 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using MoonLeap.Brain;
+using MoonLeap.Core.Brain;
+using MoonLeap.Core.Settings;
+using MoonLeap.Platform.Windows.Settings;
+
+namespace MoonLeap.TrayHost;
+
+/// <summary>
+/// Asks the brain the router picks, trying the next one if it is unreachable or refuses. Cloud tokens are counted per day so the daily
+/// limit holds across restarts. Keys come from <see cref="BrainKeyVault"/> and go only to their own provider.
+/// </summary>
+internal static class BrainDesk
+{
+    // No redirects: a redirect would carry headers such as x-api-key to another address. Each call has its own timeout.
+    static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
+    static readonly string LedgerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoonLeap", "brain-usage.json");
+    static readonly Lock LedgerLock = new();
+    static readonly ConcurrentDictionary<string, string> PickedModels = new(); // local server -> the model picked when none was chosen
+
+    public sealed record Outcome(BrainReply? Reply, BrainTier Tier, string Notes);
+
+    static bool Usable(BrainProvider p) => !BrainCatalog.NeedsKey(p) || BrainKeyVault.Exists(p);
+
+    public static int CloudTokensToday()
+    {
+        lock (LedgerLock) return Ledger().UsedOn(DateOnly.FromDateTime(DateTime.Now));
+    }
+
+    static TokenLedger Ledger()
+    {
+        try { return TokenLedger.FromJson(File.Exists(LedgerPath) ? File.ReadAllText(LedgerPath) : null); }
+        catch (IOException) { return TokenLedger.FromJson(null); }
+    }
+
+    static void AddCloudTokens(int tokens)
+    {
+        lock (LedgerLock)
+        {
+            try
+            {
+                var ledger = Ledger();
+                ledger.Add(DateOnly.FromDateTime(DateTime.Now), tokens);
+                Directory.CreateDirectory(Path.GetDirectoryName(LedgerPath)!);
+                File.WriteAllText(LedgerPath + ".tmp", ledger.ToJson());
+                File.Move(LedgerPath + ".tmp", LedgerPath, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    public static async Task<Outcome> AskAsync(BrainSettings settings, BrainTask task, BrainRequest request, string? foregroundApp, CancellationToken ct)
+    {
+        var route = BrainRouter.Route(settings, task, foregroundApp, CloudTokensToday(), Usable);
+        if (route.Candidates.Count == 0) return new(null, BrainTier.Local, route.Reason);
+        var notes = new List<string>();
+        foreach (var candidate in route.Candidates)
+        {
+            var name = BrainCatalog.DisplayName(candidate.Provider);
+            if (BrainCatalog.Resolve(settings, candidate.Provider) is not { } where || string.IsNullOrEmpty(where.BaseUrl))
+            {
+                notes.Add($"{name}: the address is not allowed (https, or a server on this PC)");
+                continue;
+            }
+            var key = BrainCatalog.NeedsKey(candidate.Provider) || candidate.Provider == BrainProvider.Custom ? BrainKeyVault.Load(candidate.Provider) : null;
+            try
+            {
+                var model = where.Model.Length > 0 ? where.Model : await PickModelAsync(candidate.Provider, where.BaseUrl, key, ct);
+                if (model is null) { notes.Add($"{name}: no model chosen (Settings > Brains)"); continue; }
+                var brain = BrainFactory.Create(candidate.Provider, candidate.Tier, where.BaseUrl, model, key, Http, TimeSpan.FromSeconds(settings.TimeoutSeconds));
+                var reply = await brain.CompleteAsync(request, ct);
+                if (candidate.Tier == BrainTier.Cloud) AddCloudTokens(reply.InputTokens + reply.OutputTokens);
+                return new(reply, candidate.Tier, string.Join("; ", notes));
+            }
+            catch (BrainException ex) { notes.Add($"{name}: {ex.Message}"); }
+        }
+        return new(null, BrainTier.Local, string.Join("; ", notes));
+    }
+
+    /// <summary>No model chosen for a local server: use what it has, preferring Gemma (small and good at short rewrites).</summary>
+    static async Task<string?> PickModelAsync(BrainProvider provider, string baseUrl, string? key, CancellationToken ct)
+    {
+        if (BrainCatalog.TierOf(provider, baseUrl) != BrainTier.Local) return null;
+        if (PickedModels.TryGetValue(baseUrl, out var known)) return known;
+        var models = await BrainFactory.ListModelsAsync(provider, baseUrl, key, Http, ct);
+        var pick = models.Where(m => m.Contains("gemma", StringComparison.OrdinalIgnoreCase)).OrderBy(m => m.Length).FirstOrDefault() ?? models.FirstOrDefault();
+        if (pick is not null) PickedModels[baseUrl] = pick;
+        return pick;
+    }
+
+    /// <summary>--ask "…": one question to the brain the router picks; prints the brain, tier, time and tokens. --local / --cloud force a mode.</summary>
+    public static async Task<int> RunCliAsync(string? question, IReadOnlyCollection<string> args)
+    {
+        if (string.IsNullOrWhiteSpace(question)) { Console.WriteLine("Usage: MoonLeap.TrayHost --ask \"say hi in 3 words\" [--local|--cloud]"); return 2; }
+        var settings = SettingsStore.LoadFromDisk().Brains;
+        settings.Enabled = true;
+        if (args.Contains("--local")) settings.Mode = BrainMode.LocalOnly;
+        if (args.Contains("--cloud")) settings.Mode = BrainMode.CloudOnly;
+        var request = new BrainRequest([new("system", "You are MoonLeap, a helpful Windows assistant. Answer briefly."), new("user", question)], MaxTokens: 200, Temperature: 0.3);
+        var timer = Stopwatch.StartNew();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(settings.TimeoutSeconds + 5));
+        var outcome = await AskAsync(settings, BrainTask.Answer, request, null, cts.Token);
+        if (outcome.Reply is not { } reply)
+        {
+            Console.WriteLine($"No brain answered: {outcome.Notes}");
+            return 1;
+        }
+        if (outcome.Notes.Length > 0) Console.WriteLine($"  (skipped: {outcome.Notes})");
+        Console.WriteLine($"brain: {BrainCatalog.DisplayName(reply.Provider)} · {reply.Model} · {outcome.Tier.ToString().ToLowerInvariant()} · {reply.Elapsed.TotalMilliseconds:0} ms (total {timer.ElapsedMilliseconds} ms) · {reply.InputTokens} in + {reply.OutputTokens} out tokens");
+        Console.WriteLine(reply.Text.Trim());
+        return 0;
+    }
+}

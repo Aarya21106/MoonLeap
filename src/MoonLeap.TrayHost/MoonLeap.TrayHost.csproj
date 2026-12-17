@@ -13,5 +13,6 @@
   <ItemGroup>
     <ProjectReference Include="..\MoonLeap.Platform.Windows\MoonLeap.Platform.Windows.csproj" />
     <ProjectReference Include="..\MoonLeap.Speech\MoonLeap.Speech.csproj" />
+    <ProjectReference Include="..\MoonLeap.Brain\MoonLeap.Brain.csproj" />
   </ItemGroup>
 </Project>

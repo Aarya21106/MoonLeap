@@ -1,12 +1,14 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/MoonLeap.Core/MoonLeap.Core.csproj" />
+    <Project Path="src/MoonLeap.Brain/MoonLeap.Brain.csproj" />
     <Project Path="src/MoonLeap.Platform.Windows/MoonLeap.Platform.Windows.csproj" />
     <Project Path="src/MoonLeap.Settings/MoonLeap.Settings.csproj" />
     <Project Path="src/MoonLeap.Speech/MoonLeap.Speech.csproj" />
     <Project Path="src/MoonLeap.TrayHost/MoonLeap.TrayHost.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/MoonLeap.Brain.Tests/MoonLeap.Brain.Tests.csproj" />
     <Project Path="tests/MoonLeap.Core.Tests/MoonLeap.Core.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">

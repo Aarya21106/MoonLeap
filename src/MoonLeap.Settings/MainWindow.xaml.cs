@@ -117,6 +117,20 @@ public partial class MainWindow : Window
         if (((FrameworkElement)sender).DataContext is DictationRow row) ViewModel.RemoveDictationRow(row);
     }
 
+    // ---- Brains ----
+
+    private async void OnTestLocalBrainClicked(object sender, RoutedEventArgs e) => await ViewModel.LocalBrain.TestAsync();
+    private async void OnTestCloudBrainClicked(object sender, RoutedEventArgs e) => await ViewModel.CloudBrain.TestAsync();
+    private void OnAddBrainPrivacyAppClicked(object sender, RoutedEventArgs e) => ViewModel.AddBrainPrivacyApp();
+    private void OnRemoveBrainKeyClicked(object sender, RoutedEventArgs e) => ViewModel.CloudBrain.RemoveKey();
+
+    private async void OnSaveBrainKeyClicked(object sender, RoutedEventArgs e)
+    {
+        var key = BrainKeyBox.Password;
+        BrainKeyBox.Clear(); // the key is not kept in the window once it is saved
+        await ViewModel.CloudBrain.SaveKeyAsync(key);
+    }
+
     private void OnOpenRoamingClicked(object sender, RoutedEventArgs e) => ViewModel.OpenFolder(SettingsViewModel.RoamingFolder);
     private void OnOpenLocalClicked(object sender, RoutedEventArgs e) => ViewModel.OpenFolder(SettingsViewModel.LocalFolder);
     private void OnEditContactsClicked(object sender, RoutedEventArgs e) => ViewModel.EditContacts();

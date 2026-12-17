@@ -2,7 +2,7 @@
 
 This document teaches you the whole project, from "what is it" down to "which Win32 call does what". It is based on reading the actual source, the docs (`docs/FINDINGS.md`, `docs/architecture.md`, `docs/models.md`, `REQUIREMENTS.md`, `CHANGELOG.md`), the installer and CI files, and the git history. Where a statement comes from a specific file, the file is named so you can open it and check.
 
-Numbers in this file (line counts, test count) were last measured on 2026-12-17, on branch `phase-3-dictation` (Phases 0–2 pushed, plus Phase 3: dictation and the local understanding upgrade). Section 28 describes where the project is heading (the agent plan), and this file is updated at the end of every phase.
+Numbers in this file (line counts, test count) were last measured on 2026-12-17, on branch `phase-4-brains` (Phases 0–3 pushed, plus Phase 4: brains). Section 28 describes where the project is heading (the agent plan), and this file is updated at the end of every phase.
 
 ---
 
@@ -448,6 +448,17 @@ The parser stays local and rule-based (no model, no tokens), but now accepts the
 - **Noisy rooms** (`NoisyTranscript`, `NoisyTranscriptTests`): up to three noise words before a command verb are skipped ("the okay open Spotify", "hello hello open Chrome"), but only from a fixed list of filler words, so "don't open Spotify" or "I told him to open Spotify" is never acted on, and never into force close, kill, stop or a call ("so call me when you're free" in a chat stays talk; a pronoun is never a contact). Trailing "yeah / okay / please" after a command is dropped (never from message or dictated text). An echoed verb ("open open Spotify") counts once. Common mishearings are repaired only in command positions: "what's app / watts app / what's up" → WhatsApp ("go to what's app and message …"), "spotty fy / spot if I" → Spotify, "paws the music" → pause. Speech denoisers were measured earlier and made recognition worse (FINDINGS §10), so this is done on the words, not the audio.
 - Harder requests (open-ended questions, things that need reading the screen) go to the brains in Phase 4 and later.
 
+### 9.6 Brains: the understand fallback (Phase 4)
+
+When the rules return nothing for a sentence (and it was not chat text to type), `Host.Brain.cs` asks a **brain** (a language model) to rewrite it as **one line of MoonLeap's own command language**: "bhai spotify pe believer chala do" → `play Believer on spotify`, "yaar notepad khol de" → `open notepad`, "WhatsApp pe mummy ko bol do main late hoon" → `message mummy on WhatsApp saying main late hoon`. That line is run through the same `IntentParser` and `SafetyGate` as spoken words, so a brain can never act directly. It is marked `ActionOrigin.Agent`, so closing an app asks first. A brain's rewrite may never type text (dictation stays something only the user starts), and guessed-verb matches do not count. The notch shows "Understood as: …". Measured with Gemma 4 E2B on Ollama on this PC: about 1.0–1.3 s per rewrite, about 390 prompt tokens and 2–9 reply tokens.
+
+- **Core** (`src/MoonLeap.Core/Brain/`, tested): `BrainContracts` (`IBrain`, requests and replies, `BrainException`); `BrainCatalog` (providers, default addresses, safe-address rule: https, or http only to this PC); `BrainRouter` (Auto / Local only / Cloud only; cloud only if "Allow cloud brains" is on, the daily token limit is not used up and no privacy app is in front; a "local" server at another address counts as cloud); `CommandRewriter` (a fixed system prompt listing the command language, and a reply parser that fails closed: first line only, NONE, too long, destructive words such as kill / delete / shutdown, and anything that does not start like a known command are all refused); `TokenLedger` (cloud tokens per day, last 7 days).
+- **`src/MoonLeap.Brain/`** (AOT-compatible, no SDKs): `OpenAiCompatBrain` (Ollama, LM Studio, llama.cpp server, Groq, OpenAI, OpenRouter, Google Gemini's OpenAI endpoint, any compatible server) and `AnthropicBrain` (Claude, `claude-haiku-5-5` by default), with SSE streaming, source-generated JSON, size caps, timeouts, and error messages that never contain the key. A key is refused over plain http unless the server is on this PC. Local servers are sent `reasoning_effort: "none"` so a thinking model such as Gemma answers in a few tokens instead of spending them all on thinking. 62 tests use a fake HTTP handler (no network).
+- **Keys**: `BrainKeyVault` (Platform.Windows) keeps one DPAPI-encrypted file per provider in `%LOCALAPPDATA%\MoonLeap\keys\`; never in `settings.json`, never shown again (only a hint such as `gsk…abcd`). HTTP clients do not follow redirects, so a key cannot be carried to another host.
+- **Settings → Brains**: on/off, the fallback switch, mode, "Allow cloud brains" (off by default), the local program (Ollama / LM Studio / llama.cpp), address and model with **Test**, the cloud provider with key, model and Test, privacy apps, the daily cloud limit and the wait time.
+- **`MoonLeap.TrayHost --ask "say hi in 3 words" [--local|--cloud]`** prints which brain answered, local or cloud, the time and the tokens. `--say "…" --dry` shows the rewrite without doing anything.
+- Not yet: the built-in local brain (downloading llama-server and a GGUF model needs the owner's OK first), the native Gemini client, and the ChatGPT-plan route through Codex.
+
 ---
 
 ## 10. Deep dive: doing things on Windows
@@ -685,6 +696,8 @@ From `docs/FINDINGS.md` §5 ("do not weaken") and the code:
 | `%LOCALAPPDATA%\MoonLeap\usage.json`, `contact-usage.json` | What you use most |
 | `%LOCALAPPDATA%\MoonLeap\models\<id>\hotwords.txt`, `bpe.vocab` | Generated inside the model's folder when hotwords are on |
 | `%LOCALAPPDATA%\MoonLeap\cloud-key.bin` | DPAPI-encrypted Groq key |
+| `%LOCALAPPDATA%\MoonLeap\keys\brain-<provider>.bin` | DPAPI-encrypted brain API keys, one per provider |
+| `%LOCALAPPDATA%\MoonLeap\brain-usage.json` | Cloud brain tokens used per day (last 7 days) |
 | `%LOCALAPPDATA%\MoonLeap\corpus\` | Only if debug audio = All |
 
 Roaming (`%APPDATA%`) holds things you might want to move between PCs; local (`%LOCALAPPDATA%`) holds caches and big files.
@@ -746,7 +759,7 @@ A running `MoonLeap.TrayHost.exe` **locks its own exe**, so rebuilding while it 
 
 ## 19. Tests
 
-`tests/MoonLeap.Core.Tests` — **xUnit**, **1190 tests, all passing** (verified 2026-12-17; 759 before Phase 1 added 122 `SafetyGateTests`, then Phase 2 added 35 `CompanionTests` and 2 settings tests, and Phase 3 added 272: `HoldKeyMachineTests`, `DictationFormatterTests`, `PhrasingVariantsTests` and more). They need no microphone, speech model or Windows UI because they test `MoonLeap.Core` only.
+`tests/MoonLeap.Core.Tests` — **xUnit**, **1601 tests, all passing** (verified 2026-12-17, plus 62 in `tests/MoonLeap.Brain.Tests`; 759 before Phase 1 added 122 `SafetyGateTests`, then Phase 2 added 35 `CompanionTests` and 2 settings tests, and Phase 3 added 272: `HoldKeyMachineTests`, `DictationFormatterTests`, `PhrasingVariantsTests` and more; the Phase 3 fixes and Phase 4 brought it to 1601 with `BrainRouterTests`, `CommandRewriterTests`, `BrainCatalogTests` and `TokenLedgerTests`). They need no microphone, speech model or Windows UI because they test `MoonLeap.Core` only.
 
 | Test file(s) | What they protect |
 | --- | --- |
@@ -848,7 +861,8 @@ To release: push a tag like `v0.1.0`; the workflow does the rest.
 
 | 12-17 | (uncommitted) | **Phase 2 of the agent plan:** the Moon companion (§11.1): `CompanionMotion`/`CompanionDirector` in Core, `CompanionWindow`/`CompanionRenderer` in Platform.Windows, `CompanionTee` in the tray host, a Settings → Companion page, `--companion-demo`, and `UiPreview --companion`. New crescent icon for the tray, the apps and the installer (§11.2). 918 tests. |
 
-| 12-17 | (uncommitted) | **Phase 3 of the agent plan:** dictate anywhere (§10.8): hold Right Alt or say "type …"; `HoldKeyMachine`, `DictationFormatter` (spoken punctuation, fillers, snippets, custom words, Default/Chill style per app) in Core; `DictationTyper` in Platform.Windows (one character at a time, re-checking the window and field, never a password box); a Settings → Dictation page. Local understanding upgrade (§9.5): many more WhatsApp phrasings, music keys, "play X on Spotify/YouTube", "open X and do Y". 1190 tests. |
+| 12-17 | (uncommitted) | **Phase 4 of the agent plan:** brains (§9.6): any OpenAI-compatible server or Claude, the Auto / Local / Cloud router, DPAPI keys per provider, a Settings → Brains page, `--ask`, and the understand fallback that rewrites Hinglish and slang into known commands. 1601 + 62 tests. |
+| 12-17 | e174b96, 75bebc8 | **Phase 3 of the agent plan:** dictate anywhere (§10.8): hold Right Alt or say "type …"; `HoldKeyMachine`, `DictationFormatter` (spoken punctuation, fillers, snippets, custom words, Default/Chill style per app) in Core; `DictationTyper` in Platform.Windows (one character at a time, re-checking the window and field, never a password box); a Settings → Dictation page. Local understanding upgrade (§9.5): many more WhatsApp phrasings, music keys, "play X on Spotify/YouTube", "open X and do Y". 1190 tests. |
 
 Current state: **Unreleased** in the CHANGELOG (no tagged release yet), 1190 passing tests. Next: the agent plan in §28.
 
@@ -1015,7 +1029,7 @@ Decided on 2026-12-16 (the full plan is in `Moonleap_build.md`; the reasoning is
 | P1 | `SafetyGate` in Core | Built and tested (live checks in §16) |
 | P2 | Moon companion cursor and new icon (§11.1, §11.2) | Built and tested (`--companion-demo`) |
 | P3 | Dictate anywhere: hold Right Alt, or say "type …" (§10.8), plus the local understanding upgrade (§9.5) | Built and tested |
-| P4 | Brains page, providers and the Auto router (`--ask`) | Planned |
+| P4 | Brains page, providers and the Auto router (`--ask`), and the understand fallback (§9.6) | Built and tested (built-in local brain not yet) |
 | P5 | Reading the screen through UI Automation (`--uia-dump`) | Planned |
 | P6 | Command grammar and executor; Dry-run / Drive / Background modes (`--act`) | Planned |
 | P7 | Agent mode, guide mode, edit by voice | Planned |

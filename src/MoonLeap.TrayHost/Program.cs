@@ -19,6 +19,7 @@ using MoonLeap.TrayHost;
 
 // Usage: MoonLeap.TrayHost                      push-to-talk (Ctrl+Win)
 //        MoonLeap.TrayHost --say "open chrome"  run a typed command; add --dry to only show what would happen
+//        MoonLeap.TrayHost --ask "say hi"     ask a brain (Settings > Brains); --local / --cloud force one
 //        MoonLeap.TrayHost --import-contacts contacts.vcf [--country 91]  add phone contacts for WhatsApp
 ParentConsole.Attach(); // before any Console.WriteLine: the host has no console window of its own
 var dry = args.Contains("--dry");
@@ -52,6 +53,9 @@ if (importIndex >= 0)
     Console.WriteLine($"Imported {added} contacts ({skipped} skipped: already saved or no usable number) into {MoonLeap.Platform.Windows.Apps.ContactStore.FilePath}");
     return;
 }
+// One question to a brain (Settings > Brains): prints which brain answered, local or cloud, the time and the tokens.
+var askIndex = Array.IndexOf(args, "--ask");
+if (askIndex >= 0) { Environment.ExitCode = await BrainDesk.RunCliAsync(askIndex + 1 < args.Length ? args[askIndex + 1] : null, args); return; }
 var sayIndex = Array.IndexOf(args, "--say");
 string? typed = sayIndex >= 0 && sayIndex + 1 < args.Length ? args[sayIndex + 1] : null;
 

@@ -144,8 +144,9 @@ public sealed class DictationSettings
 /// <summary>Auto: local for what it can do, the cloud for harder things (only if allowed). The other two never mix.</summary>
 public enum BrainMode { Auto, LocalOnly, CloudOnly }
 
-/// <summary>Every brain MoonLeap can use. The first three run on this PC; the rest need the user's own API key.</summary>
-public enum BrainProvider { Ollama, LmStudio, LlamaServer, Groq, OpenAI, OpenRouter, Gemini, Anthropic, Custom }
+/// <summary>Every brain MoonLeap can use. Ollama, LM Studio, llama.cpp and BuiltIn run on this PC; the cloud ones need the user's own API key.
+/// BuiltIn is MoonLeap's own: a model installed from Settings > Brains, run by a bundled llama.cpp server started on demand.</summary>
+public enum BrainProvider { Ollama, LmStudio, LlamaServer, Groq, OpenAI, OpenRouter, Gemini, Anthropic, Custom, BuiltIn }
 
 /// <summary>A provider's chosen model and, for local servers and Custom, its address. Empty means the provider's default.</summary>
 public sealed class BrainProviderSettings
@@ -161,7 +162,11 @@ public sealed class BrainSettings
     public BrainMode Mode { get; set; } = BrainMode.Auto;
     /// <summary>Off until the user turns it on: nothing leaves the PC by default.</summary>
     public bool AllowCloud { get; set; }
-    public BrainProvider LocalProvider { get; set; } = BrainProvider.Ollama;
+    public BrainProvider LocalProvider { get; set; } = BrainProvider.BuiltIn;
+    /// <summary>The installed model the built-in brain runs (an id from LocalBrainCatalog).</summary>
+    public string BuiltInModel { get; set; } = "gemma-4-e2b";
+    /// <summary>The built-in brain's server stops after this many idle minutes, freeing its memory (0 = never).</summary>
+    public int BuiltInIdleMinutes { get; set; } = 10;
     public BrainProvider CloudProvider { get; set; } = BrainProvider.Groq;
     public List<BrainProviderSettings> Providers { get; set; } = [];
     /// <summary>Programs (process names) whose screen and words never go to the cloud, whatever the mode.</summary>
@@ -202,6 +207,8 @@ public sealed class MoonLeapSettings
         Brains.DailyCloudTokens = Math.Clamp(Brains.DailyCloudTokens, 0, 10_000_000);
         Brains.TimeoutSeconds = Math.Clamp(Brains.TimeoutSeconds, 3, 120);
         Brains.MaxSteps = Math.Clamp(Brains.MaxSteps, 1, 50);
+        Brains.BuiltInModel = (Brains.BuiltInModel ?? "").Trim();
+        Brains.BuiltInIdleMinutes = Math.Clamp(Brains.BuiltInIdleMinutes, 0, 240);
         Dictation.AppStyles = (Dictation.AppStyles ?? []).Where(a => a is not null && !string.IsNullOrWhiteSpace(a.App)).Take(200).ToList();
         Dictation.Snippets = (Dictation.Snippets ?? []).Where(x => x is not null && !string.IsNullOrWhiteSpace(x.Trigger) && x.Text is not null).Take(500).ToList();
         Dictation.Words = (Dictation.Words ?? []).Where(w => w is not null && !string.IsNullOrWhiteSpace(w.Heard) && w.Write is not null).Take(500).ToList();

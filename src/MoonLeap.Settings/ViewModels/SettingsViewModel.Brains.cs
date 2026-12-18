@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using MoonLeap.Brain;
 using MoonLeap.Core.Brain;
 using MoonLeap.Core.Settings;
+using MoonLeap.Platform.Windows.Brains;
 using MoonLeap.Platform.Windows.Settings;
 
 namespace MoonLeap.Settings.ViewModels;
@@ -20,7 +21,10 @@ public sealed partial class SettingsViewModel
         new("Cloud only", BrainMode.CloudOnly),
     ];
     public static readonly IReadOnlyList<Choice> LocalBrainChoices =
-        [new("Ollama", BrainProvider.Ollama), new("LM Studio", BrainProvider.LmStudio), new("llama.cpp server", BrainProvider.LlamaServer)];
+    [
+        new("Built-in (recommended)", BrainProvider.BuiltIn),
+        new("Ollama", BrainProvider.Ollama), new("LM Studio", BrainProvider.LmStudio), new("llama.cpp server", BrainProvider.LlamaServer),
+    ];
     public static readonly IReadOnlyList<Choice> CloudBrainChoices =
     [
         new("Groq", BrainProvider.Groq), new("OpenAI", BrainProvider.OpenAI), new("OpenRouter", BrainProvider.OpenRouter),
@@ -94,6 +98,7 @@ public sealed partial class SettingsViewModel
         foreach (var app in _s.Brains.PrivacyApps) BrainPrivacyApps.Add(new BrainPrivacyAppRow(app, PrivacyAppsChanged));
         LocalBrain.Reset();
         CloudBrain.Reset();
+        FillBuiltInBrains();
     }
 
     private void CancelBrainTests()
@@ -133,6 +138,10 @@ public sealed partial class SettingsViewModel
         public bool IsCloud => _tier == BrainTier.Cloud;
         public IReadOnlyList<Choice> ProviderChoices => IsCloud ? CloudBrainChoices : LocalBrainChoices;
         public string ProviderName => BrainCatalog.DisplayName(Provider);
+        /// <summary>MoonLeap's own brain: no address or model box, the model cards instead.</summary>
+        public bool IsBuiltIn => !IsCloud && Provider == BrainProvider.BuiltIn;
+        public bool ShowsModel => !IsBuiltIn;
+        public string ProgramDescription => IsBuiltIn ? "MoonLeap's own brain. Pick and install a model below." : "The app that runs the model on this PC.";
 
         public BrainProvider Provider
         {
@@ -159,7 +168,7 @@ public sealed partial class SettingsViewModel
         // ---- address ----
 
         /// <summary>Local servers always have an address; among the cloud providers only Custom does.</summary>
-        public bool ShowsAddress => !IsCloud || Provider == BrainProvider.Custom;
+        public bool ShowsAddress => IsCloud ? Provider == BrainProvider.Custom : !IsBuiltIn;
         public string AddressPlaceholder => BrainCatalog.DefaultBaseUrl(Provider) is { Length: > 0 } url ? url : "https://your-server/v1";
         public bool ShowAddressPlaceholder => Address.Length == 0;
         public string? AddressError => _addressError;
@@ -297,6 +306,7 @@ public sealed partial class SettingsViewModel
         public async Task TestAsync()
         {
             if (_testing) return;
+            if (IsBuiltIn) { await TestBuiltInAsync(); return; }
             var provider = Provider;
             var name = ProviderName;
             if (HasAddressError) { SetStatus("Fix the address first.", ok: false); return; }
@@ -361,6 +371,61 @@ public sealed partial class SettingsViewModel
             }
             finally
             {
+                if (_testCts == cts)
+                {
+                    _testCts = null;
+                    SetTesting(false);
+                }
+                cts.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Starts the built-in brain with the model in use (up to 90 s for a first load), asks for one word (20 s), and stops the server
+        /// again: Settings never leaves one running. MoonLeap itself starts its own when it needs the brain.
+        /// </summary>
+        private async Task TestBuiltInAsync()
+        {
+            var model = LocalBrainCatalog.Find(Brains.BuiltInModel);
+            if (model is null || !LocalBrainServer.IsInstalled(model)) { SetStatus("Install a model below first.", ok: false); return; }
+
+            var cts = new CancellationTokenSource(LocalBrainServer.StartTimeout + BrainTestTimeout);
+            _testCts = cts;
+            SetTesting(true);
+            SetStatus($"Starting the built-in brain with {model.Title.Split(" (")[0]}…", ok: false);
+            var server = new LocalBrainServer(() => TimeSpan.Zero);
+            try
+            {
+                var endpoint = await Task.Run(() => server.EnsureEndpointAsync(model, cts.Token), cts.Token);
+                if (_testCts != cts) return;
+                SetStatus($"Asking {model.Title.Split(" (")[0]}…", ok: false);
+                var brain = BrainFactory.Create(BrainProvider.BuiltIn, BrainTier.Local, endpoint.BaseUrl, endpoint.Model, endpoint.ApiKey, BrainHttp, BrainTestTimeout);
+                var request = new BrainRequest([new BrainMessage("user", "Reply with the single word OK.")], MaxTokens: 16, Think: false);
+                var reply = await Task.Run(() => brain.CompleteAsync(request, cts.Token), cts.Token);
+                if (_testCts != cts) return;
+                SetStatus($"Ready · {model.Title.Split(" (")[0]} · replied in {reply.Elapsed.TotalMilliseconds:0} ms" + (endpoint.OnGpu ? "" : " (on the CPU)"), ok: true);
+            }
+            catch (OperationCanceledException)
+            {
+                if (_testCts == cts) SetStatus("The built-in brain did not answer in time.", ok: false);
+            }
+            catch (LocalBrainServerException ex)
+            {
+                // The first line says what happened; the last is llama-server's own last error, if any.
+                var lines = ex.Message.Split('\n');
+                if (_testCts == cts) SetStatus(lines.Length > 1 ? lines[0] + " " + lines[^1].Trim() : lines[0], ok: false);
+            }
+            catch (BrainException ex)
+            {
+                if (_testCts == cts) SetStatus("The built-in brain started but did not answer: " + ex.Message, ok: false);
+            }
+            catch (Exception ex)
+            {
+                if (_testCts == cts) SetStatus("The test failed: " + ex.Message, ok: false);
+            }
+            finally
+            {
+                server.Dispose(); // stops the server this test started
                 if (_testCts == cts)
                 {
                     _testCts = null;

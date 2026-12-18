@@ -329,6 +329,7 @@ internal sealed partial class MoonLeapHost : IDisposable
     /// <summary>Disposed in the reverse order of creation, as the top-level <c>using</c> declarations were before the split.</summary>
     public void Dispose()
     {
+        BrainDesk.Shutdown();
         companion?.Dispose();
         window?.Dispose();
         hook?.Dispose();

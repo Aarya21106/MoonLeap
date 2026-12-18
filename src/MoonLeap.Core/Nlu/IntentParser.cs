@@ -102,6 +102,14 @@ public static partial class IntentParser
     [GeneratedRegex(@"^(?:send|write|compose|draft)\s+(?:an?\s+whats\s?app(?:\s+(?:message|text|msg))?|(?:an?\s+)?(?:whats\s?app\s+)?(?:message|text|msg))\s+(?:to|for)\s+(?<c>[^.!?,]+?)(?:\s+(?:on|in|via)\s+whats\s?app)?[.,!]\s+(?!(?:and\s+)?(?:say|saying|says|tell|telling|that)\b)(?<m>\S.*)$", Opt)]
     private static partial Regex ComposeThenBody();
 
+    // "message to Tarun", "msg to Tarun I'm late" (not "text to speech": only message and msg)
+    [GeneratedRegex(@"^(?:message|msg)\s+to\s+(?<c>\S.*)$", Opt)]
+    private static partial Regex MessageTo();
+
+    // Words around a search that are not part of it: "about", "in google for", "on google", "on the internet".
+    [GeneratedRegex(@"^(?:(?:on|in|using)\s+google\s+(?:for\s+|about\s+)?|about\s+)|\s+(?:on|in|using|from)\s+(?:google|the\s+internet|internet|the\s+web|web)$|\s+online$", Opt)]
+    private static partial Regex SearchQueryNoise();
+
     // "message Julian Class", "message Julian Class hi from MoonLeap"
     [GeneratedRegex(@"^(?:message|msg|text)\s+(?<w>\S.*)$", Opt)]
     private static partial Regex MessageLoose();
@@ -153,7 +161,7 @@ public static partial class IntentParser
     /// <summary>The recogniser sometimes puts a comma after the verb ("Message, Rien, Class."), which would hide it from every pattern below.</summary>
     [GeneratedRegex(@"^(message|messages|msg|text|messier|messy|massage|send|call|ring|dial|tell|search|google|find|chat|video),\s*", Opt)] private static partial Regex VerbComma();
     /// <summary>"um desktop 1": hesitations are not part of the command, and the patterns here read the raw words.</summary>
-    [GeneratedRegex(@"\b(?:um+|uh+|er+m?|hmm+|ah+)\b[,.]?\s*", Opt)] private static partial Regex Hesitations();
+    [GeneratedRegex(@"\b(?:um+|uh+|er+m?|hmm+)\b[,.]?\s*", Opt)] private static partial Regex Hesitations();
     [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay|yo)[,\s]+)?(?:(?:moonleap|moon\s+leap|moon)[,\s]+)?(?:(?:please|pls|plz|kindly)[,\s]+)?(?:(?:can|could|would|will) you\s+)?(?:(?:i (?:want|need|would like|wanna|['’]d like) you to|go ahead and|let['’]?s|just)\s+)?(?:(?:please|pls|plz|kindly)[,\s]+)?", Opt)]
     private static partial Regex LeadingPoliteness();
 
@@ -166,7 +174,12 @@ public static partial class IntentParser
     /// <summary>Whether a "contact" is really a pronoun ("call me when …", "call him back").</summary>
     private static bool IsPronoun(string contact) => contact.Split(' ', StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } words && Pronouns.Contains(words[0]);
 
-    public static Intent? Parse(string transcript) => KeepQuestion(transcript, ParseWords(transcript, salvage: true));
+    public static Intent? Parse(string transcript) => KeepQuestion(transcript, ParseTanglish(transcript) ?? ParseWords(transcript, salvage: true));
+
+    /// <summary>"chrome close pannu", "spotify la believer podu": a Tanglish command, read in its English form.</summary>
+    private static Intent? ParseTanglish(string transcript) =>
+        EverydayEnglish.IsTanglish(transcript) && EverydayEnglish.Rewrite(transcript) is { } plain
+        && ParseWords(plain, salvage: false, guess: false) is { } understood and not WhatsAppLooseIntent ? understood : null;
 
     /// <summary>
     /// The trailing punctuation is stripped before parsing, which would turn "WhatsApp Rahul, are you coming tonight?" into a
@@ -186,7 +199,8 @@ public static partial class IntentParser
     }
 
     /// <param name="salvage">Whether a command after a few words of noise may be read ("yeah so play Believer"). Off for the rest itself, so it is tried once.</param>
-    private static Intent? ParseWords(string transcript, bool salvage)
+    /// <param name="guess">Whether a first word that is not a verb may be taken for a mumbled open, close or quit. Off for a rewritten sentence.</param>
+    private static Intent? ParseWords(string transcript, bool salvage, bool guess = true)
     {
         // Checked before the lead-in is stripped: "moon settings" would otherwise lose "moon" and open Windows Settings.
         if (OwnSettings().IsMatch(TrailingPunctuation().Replace(Hesitations().Replace(transcript, " ").Trim(), ""))) return new MoonLeapSettingsIntent();
@@ -212,7 +226,7 @@ public static partial class IntentParser
         if (Match(VoiceCall(), raw) is { } v2 && !IsPronoun(Contact(v2))) return new WhatsAppCallIntent(Contact(v2), v2.Groups["v"].Success);
         if (Match(ComposeThenBody(), raw) is { } k0) return new WhatsAppMessageIntent(Contact(k0), Body(k0));
         if (Match(ComposeMessage(), raw) is { } k1)
-            return k1.Groups["m"].Success ? new WhatsAppMessageIntent(Contact(k1), Body(k1)) : new WhatsAppComposeIntent(Contact(k1));
+            return k1.Groups["m"].Success ? new WhatsAppMessageIntent(Contact(k1), Body(k1)) : ComposeOrSay(Contact(k1));
         if (Match(MessageGroup(), raw) is { } g1) return new WhatsAppGroupIntent(Name(g1, "g"), Body(g1));
         if (Match(OpenGroup(), raw) is { } g2) return new WhatsAppGroupIntent(Name(g2, "g"), null);
         if (Match(OpenWhatsAppGroup(), raw) is { } g3) return new WhatsAppGroupIntent(Name(g3, "g"), null);
@@ -235,8 +249,10 @@ public static partial class IntentParser
         if (Match(SearchWhatsAppBare(), raw) is not null) return new WhatsAppSearchIntent("");
 
         foreach (var rx in new[] { OpenChromeAndSearch(), SearchChromeFor(), SearchForOnChrome(), SearchGeneric() })
-            if (Match(rx, raw) is { } s && !(rx == SearchGeneric() && SearchesSomewhereElse().IsMatch(Name(s, "q")))) return new WebSearchIntent(Name(s, "q"));
+            if (Match(rx, raw) is { } s && !(rx == SearchGeneric() && SearchesSomewhereElse().IsMatch(Name(s, "q")))) return new WebSearchIntent(SearchQuery(Name(s, "q")));
 
+        // "message to Tarun", "msg to Tarun I'm late": the "to" marks the name, as in "send a message to Tarun".
+        if (Match(MessageTo(), raw) is { } t1) return ComposeOrSay(Contact(t1));
         if (Match(MessageLoose(), raw) is { } l1) return new WhatsAppLooseIntent(Name(l1, "w"));
 
         if (SystemSettings.FromUtterance(transcript) is { } settings) return new SystemSettingsIntent(settings.Target, settings.Close);
@@ -244,9 +260,14 @@ public static partial class IntentParser
         var app = CommandParser.ParseWithoutSalvage(transcript);
         if (app is not null) return new AppIntent(app);
         if (salvage && Salvage(transcript) is { } rest) return rest;
+        // Everyday English ("can u open chrome for me", "notepad open", "i want to listen believer"): read again in the plain form,
+        // before any guessing at a mumbled verb. The plain form is read strictly: no noise skipped, no guessing, no rewriting again.
+        if (salvage && EverydayEnglish.Rewrite(transcript) is { } plain && ParseWords(plain, salvage: false, guess: false) is { } understood and not WhatsAppLooseIntent)
+            return understood;
+        if (!guess) return null;
         // The first word is not a verb: it may be a mumbled one ("Claude display settings"); the interpreter decides which verb fits.
         // Only if the first word sounds at least a little like open, close or quit; "the desktop is messy" is just talking.
-        return CommandParser.GuessVerbs(transcript) is [var guess, ..] and var guesses && guesses.Any(g => g.VerbSound >= CommandInterpreter.MinGuessedVerbSound) ? new AppIntent(guess.Command) : null;
+        return CommandParser.GuessVerbs(transcript) is [var likeliest, ..] and var guesses && guesses.Any(g => g.VerbSound >= CommandInterpreter.MinGuessedVerbSound) ? new AppIntent(likeliest.Command) : null;
     }
 
     /// <summary>
@@ -280,6 +301,26 @@ public static partial class IntentParser
         // Spelled like "mes…"/"mas…" and sounding at least roughly like "message": "messier", "massage", "mesage".
         bool looksLike = word.Length is >= 6 and <= 8 && (word.StartsWith("mes", StringComparison.Ordinal) || word.StartsWith("mas", StringComparison.Ordinal));
         return looksLike && word.All(char.IsAsciiLetter) && SoundMatcher.Compare(word, "message") >= 0.6 ? "message" + raw[space..] : raw;
+    }
+
+    /// <summary>"send a message to Tarun hi how are you": the words after the name start like a message, so they are sent; otherwise MoonLeap asks for them.</summary>
+    /// Politeness or a correction after the name is not a message: "send a message to Tarun please", "... Tarun sorry I mean Priya".
+    private static Intent ComposeOrSay(string said) => ComposeOrSayTo(TrailingPlease().Replace(said, "").Trim() is { Length: > 0 } c ? c : said);
+
+    [GeneratedRegex(@"(?:[\s,]+(?:please|pls|plz|thanks|thank\s+you))+$", Opt)]
+    private static partial Regex TrailingPlease();
+
+    private static Intent ComposeOrSayTo(string contact) =>
+        SplitAtOpener(contact) is { } said && !NotAMessage().IsMatch(said.Text) ? new WhatsAppMessageIntent(said.Contact, said.Text) : new WhatsAppComposeIntent(contact);
+
+    [GeneratedRegex(@"^(?:(?:please|pls|plz|thanks|thank\s+you|ok|okay)[\s,.!]*)+$|^(?:sorry|no\s+wait|actually|i\s+mean)\b", Opt)]
+    private static partial Regex NotAMessage();
+
+    /// <summary>"search about cricket score", "search cricket score on google", "search in google for cats": only the words to look for.</summary>
+    private static string SearchQuery(string query)
+    {
+        var q = SearchQueryNoise().Replace(query, "").Trim();
+        return q.Length == 0 ? query : q;
     }
 
     private static Match? Match(Regex rx, string text) => rx.Match(text) is { Success: true } m ? m : null;

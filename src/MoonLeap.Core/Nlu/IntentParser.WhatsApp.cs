@@ -44,8 +44,8 @@ public static partial class IntentParser
     [GeneratedRegex(@"^(?:hi+|hello|hey|hola|namaste|yo|good\s+(?:morning|afternoon|evening|night)|gm|gn|(?:are|can|could|will|would|do|did|have|should)\s+(?:you|u)|where\s+are|what['’]?s\s+up|what\s+is\s+up|how\s+(?:are|is|was|r)|i\s+am|i['’]m|im|i\s+will|i['’]ll|i['’]ve|i\s+have|i\s+was|i\s+need|i\s+want|i\s+reached|call\s+me|please|pls|thank\s+you|thanks|happy\s+birthday|see\s+you|sorry|let['’]?s|don['’]t|on\s+my\s+way|running\s+late|reached)\b", Opt)]
     private static partial Regex Opener();
 
-    // "a WhatsApp to Tarun", "a message to Tarun": the noun before the name.
-    [GeneratedRegex(@"^(?:an?\s+)?(?:whats\s?app(?:\s+(?:message|text|msg))?|(?:whats\s?app\s+)?(?:message|text|msg))\s+(?:to|for)\s+", Opt)]
+    // "a WhatsApp to Tarun", "a message to Tarun", "(call) to Tarun": the noun or the "to" before the name.
+    [GeneratedRegex(@"^to\s+(?=\S)|^(?:an?\s+)?(?:whats\s?app(?:\s+(?:message|text|msg))?|(?:whats\s?app\s+)?(?:message|text|msg))\s+(?:to|for)\s+", Opt)]
     private static partial Regex LeadingNoun();
 
     // "Tarun on WhatsApp", "Tarun a WhatsApp message", "Tarun a message": the app or the noun after the name.

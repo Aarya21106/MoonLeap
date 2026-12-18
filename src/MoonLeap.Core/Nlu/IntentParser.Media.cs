@@ -9,6 +9,17 @@ namespace MoonLeap.Core.Nlu;
 public static partial class IntentParser
 {
     // Matched against TextNormalizer.Normalize: lowercase, no punctuation, politeness gone.
+    /// <summary>"volume up a little", "reduce the volume little bit": how much is not something a media key can say, so it is dropped.</summary>
+    private const string Amount = @"(?:\s+(?:a\s+)?(?:little(?:\s+bit)?|bit|lil|slightly|little\s+more|bit\s+more|more))?";
+
+    /// <summary>"song play", "music pause", "song change": the music named first, then what to do with it.</summary>
+    [GeneratedRegex(@"^(?:the\s+|this\s+)?(?:music|song|songs|track|player)\s+(?<v>play|start|pause|stop|resume|next|skip|change|previous)$")]
+    private static partial Regex MediaThingThenVerb();
+
+    /// <summary>"play time is over", "play date was fun", "let's play a game", "play cricket": talk about playing, not a song to look for.</summary>
+    [GeneratedRegex(@"^(?:time|date|ground|station)\s+(?:is|was|are|were|has|had)\b|^(?:(?:a|an|some|the)\s+)?(?:game|games|match|cricket|football|chess|carrom|ludo|badminton|tennis|hide\s+and\s+seek)(?:\s+(?:with|together|now|today|outside))*(?:\s+(?:with\s+)?(?:me|us|you|them|him|her))?$", Opt)]
+    private static partial Regex PlayCompound();
+
     private const string MusicThing = @"(?:(?:the|my|this|that|some)\s+)?(?:music|song|songs|track|playback|audio|tunes|video|spotify|youtube|player)";
 
     [GeneratedRegex(@"^(?:play\s*pause|play\s+or\s+pause|toggle\s+(?:the\s+)?(?:music|playback|play|pause))$")] private static partial Regex MediaPlayPause();
@@ -17,15 +28,17 @@ public static partial class IntentParser
     private static partial Regex MediaStop();
     [GeneratedRegex(@"^(?:resume|unpause|un\s+pause)(?:\s+(?:playing|the\s+playback))?(?:\s+(?:it|" + MusicThing + @"))?$|^(?:continue|keep|start)\s+playing(?:\s+(?:it|" + MusicThing + @"))?$|^(?:continue|start)\s+(?:the\s+)?music$|^play(?:\s+(?:it|(?:(?:the|my|some|a|this|that)\s+)?(?:music|song|songs|tunes|playback)))?(?:\s+again)?$|^turn\s+on\s+(?:the\s+|some\s+)?music$")]
     private static partial Regex MediaPlay();
-    [GeneratedRegex(@"^(?:(?:play\s+(?:the\s+)?)?next\s+(?:song|track)|skip(?:\s+(?:it|this|that|ahead|forward|to\s+(?:the\s+)?next(?:\s+(?:song|track|one))?|(?:this|the|that)\s+(?:song|track|one)))?|change\s+(?:the\s+)?song)$")]
+    [GeneratedRegex(@"^(?:(?:play\s+(?:the\s+)?)?next\s+(?:song|track)|skip(?:\s+(?:it|this|that|ahead|forward|to\s+(?:the\s+)?next(?:\s+(?:song|track|one))?|(?:this|the|that)\s+(?:song|track|one)))?|change\s+(?:(?:the|this|that)\s+)?(?:song|track)|(?:play\s+)?(?:another|a\s+different|some\s+other|other|different)\s+(?:song|track)|(?:go|move|jump|skip|switch)\s+to\s+(?:the\s+)?next\s+(?:song|track))$")]
     private static partial Regex MediaNext();
-    [GeneratedRegex(@"^(?:(?:play\s+(?:the\s+)?)?(?:previous|prev|last)\s+(?:song|track)|go\s+back\s+(?:a|one|to\s+the\s+(?:previous|last))\s+(?:song|track)|back\s+(?:a|one)\s+(?:song|track))$")]
+    [GeneratedRegex(@"^(?:(?:play\s+(?:the\s+)?)?(?:previous|prev|last)\s+(?:song|track)|go\s+back\s+(?:a|one|to\s+the\s+(?:previous|last))\s+(?:song|track)|back\s+(?:a|one)\s+(?:song|track)|(?:go|move|jump|switch)\s+to\s+(?:the\s+)?(?:previous|prev|last)\s+(?:song|track))$")]
     private static partial Regex MediaPrevious();
-    [GeneratedRegex(@"^(?:volume\s+up|(?:turn|crank|pump)\s+(?:it|this|that|the\s+(?:volume|music|sound))\s+up|turn\s+up\s+(?:the\s+)?(?:volume|music|sound)|(?:increase|raise)\s+(?:the\s+)?(?:volume|sound)|(?:a\s+(?:bit|little)\s+)?louder|make\s+it\s+louder)$")]
+    [GeneratedRegex(@"^(?:volume\s+up|(?:turn|crank|pump)\s+(?:it|this|that|the\s+(?:volume|music|sound))\s+up|turn\s+up\s+(?:the\s+)?(?:volume|music|sound)|(?:increase|raise|boost)\s+(?:the\s+)?(?:volume|sound)|(?:a\s+(?:bit|little)\s+)?louder|make\s+(?:it|the\s+(?:volume|sound|music|song))\s+(?:louder|higher)"
+        + @"|(?:the\s+)?(?:volume|sound)\s+(?:up|increase|high|higher|more|louder|raise|boost)|sound\s+up|(?:high|higher|up)\s+(?:the\s+)?volume)" + Amount + "$")]
     private static partial Regex MediaVolumeUp();
-    [GeneratedRegex(@"^(?:volume\s+down|turn\s+(?:it|this|that|the\s+(?:volume|music|sound))\s+down|turn\s+down\s+(?:the\s+)?(?:volume|music|sound)|(?:decrease|lower|reduce)\s+(?:the\s+)?(?:volume|sound)|(?:a\s+(?:bit|little)\s+)?(?:quieter|softer)|make\s+it\s+(?:quieter|softer))$")]
+    [GeneratedRegex(@"^(?:volume\s+down|turn\s+(?:it|this|that|the\s+(?:volume|music|sound))\s+down|turn\s+down\s+(?:the\s+)?(?:volume|music|sound)|(?:decrease|lower|reduce|low|less)\s+(?:the\s+)?(?:volume|sound)|(?:a\s+(?:bit|little)\s+)?(?:quieter|softer)|make\s+(?:it|the\s+(?:volume|sound|music|song))\s+(?:quieter|softer|lower)"
+        + @"|(?:the\s+)?(?:volume|sound)\s+(?:down|decrease|reduce|low|lower|less|softer|quieter))" + Amount + "$")]
     private static partial Regex MediaVolumeDown();
-    [GeneratedRegex(@"^(?:un)?mute(?:\s+(?:it|the\s+(?:sound|audio|volume|music|computer|pc|laptop)|sound|audio|volume|music))?$")]
+    [GeneratedRegex(@"^(?:un)?mute(?:\s+(?:it|the\s+(?:sound|audio|volume|music|computer|pc|laptop)|sound|audio|volume|music))?$|^(?:the\s+)?(?:volume|sound|audio)\s+(?:mute|off)$")]
     private static partial Regex MediaMute();
 
     /// <summary>"paws the music", "pores the song": pause misheard, read as it only before the music.</summary>
@@ -52,7 +65,7 @@ public static partial class IntentParser
     [GeneratedRegex(@"^play\s+(?<q>\S.*)$", Opt)]
     private static partial Regex PlayAnything();
 
-    [GeneratedRegex(@"^(?:me\s+)?(?:(?:the|a)\s+(?:song|track|album|playlist)\s+(?:called\s+|named\s+)?|some\s+)", Opt)] private static partial Regex QueryLead();
+    [GeneratedRegex(@"^(?:me\s+)?(?:(?:the|a)\s+(?:song|track|album|playlist)\s+(?:called\s+|named\s+)?|some\s+)?", Opt)] private static partial Regex QueryLead();
     [GeneratedRegex(@"\s+(?:song|track)$", Opt)] private static partial Regex QueryTail();
 
     /// <summary>"play this music", "play some songs": nothing particular to look for, so it is just the play key.</summary>
@@ -72,6 +85,15 @@ public static partial class IntentParser
         if (MediaVolumeUp().IsMatch(n)) return new MediaIntent(MediaAction.VolumeUp);
         if (MediaVolumeDown().IsMatch(n)) return new MediaIntent(MediaAction.VolumeDown);
         if (MediaMute().IsMatch(n)) return new MediaIntent(MediaAction.Mute);
+        if (MediaThingThenVerb().Match(n) is { Success: true } t)
+            return new MediaIntent(t.Groups["v"].Value switch
+            {
+                "pause" => MediaAction.Pause,
+                "stop" => MediaAction.Stop,
+                "next" or "skip" or "change" => MediaAction.Next,
+                "previous" => MediaAction.Previous,
+                _ => MediaAction.Play,
+            });
         return null;
     }
 
@@ -85,11 +107,14 @@ public static partial class IntentParser
         var opened = Match(OpenPlayerAndPlay(), raw);
         var m = opened ?? Match(OnPlayerPlay(), raw) ?? Match(PlayOnPlayer(), raw) ?? Match(PlayAnything(), raw);
         if (m is null) return null;
+        if (PlayCompound().IsMatch(m.Groups["q"].Value)) return null;
         string? app = m.Groups["app"].Success
             ? (m.Groups["app"].Value.StartsWith("spot", StringComparison.OrdinalIgnoreCase) ? "spotify" : "youtube")
             : null;
         var query = m.Groups["q"].Value.Trim().Trim('"', '\'', ',', '\u201C', '\u201D', '.', '!', '?').Trim();
         var stripped = QueryTail().Replace(QueryLead().Replace(query, ""), "").Trim().Trim('"', '\'', '\u201C', '\u201D').Trim();
+        // "the believer song": "the" goes with "song", it is not part of the name.
+        if (QueryTail().IsMatch(query) && stripped.StartsWith("the ", StringComparison.OrdinalIgnoreCase) && stripped.Length > 4) stripped = stripped[4..];
         if (stripped.Length > 0) query = stripped;
         if (NothingParticular().IsMatch(TextNormalizer.Normalize(m.Groups["q"].Value)) || NothingParticular().IsMatch(TextNormalizer.Normalize(query)))
             return opened is not null ? null : app is null ? new MediaIntent(MediaAction.Play) : new PlayMusicIntent("", app);

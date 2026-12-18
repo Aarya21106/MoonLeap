@@ -66,6 +66,9 @@ public static partial class CommandParser
         "message", "text", "call", "search", "google", "find", "look", "tell", "no", "yes", "yeah", "yep", "nope", "okay", "ok", "what", "how", "why", "when", "where", "who",
     };
 
+    /// <summary>A "target" starting with one of these makes the sentence a statement or a question: "chrome is open", "it was closed".</summary>
+    private static readonly HashSet<string> StatementWords = new() { "is", "are", "was", "were", "am", "will", "would", "can", "could", "should", "did", "does", "do", "has", "have", "had", "not" };
+
     private static readonly (string Word, CommandVerb Verb)[] CoreVerbs = [("open", CommandVerb.Open), ("close", CommandVerb.Close), ("quit", CommandVerb.Quit)];
 
     /// <summary>
@@ -83,6 +86,7 @@ public static partial class CommandParser
         if (target.Length == 0 || target.Split(' ').Length > MaxTargetWords) return [];
         var first = text[..space];
         if (OtherCommandWords.Contains(first)) return []; // "move whatsapp to disturb" is a garbled move, not a garbled close
+        if (StatementWords.Contains(target.Split(' ')[0])) return []; // "chrome is open" says how things are, it asks for nothing
         return CoreVerbs.Select(v => (new ParsedCommand(v.Verb, target, false), SoundMatcher.Compare(first, v.Word))).ToList();
     }
 
@@ -102,19 +106,28 @@ public static partial class CommandParser
     /// </summary>
     public static ParsedCommand? Parse(string transcript)
     {
+        if (EverydayEnglish.IsTanglish(transcript) && Rewritten(transcript) is { } tamil) return tamil;
         if (ParseText(Prepare(transcript)) is { } command) return command;
         // The rest is prepared on its own, so its app name is repaired too ("so open spot if I").
         foreach (var rest in NoisyTranscript.AfterJunk(transcript))
             if (ParseText(Prepare(rest)) is { } salvaged)
                 return salvaged.Verb == CommandVerb.ForceClose ? null : salvaged;
-        return null;
+        // Everyday English: "can u open chrome for me", "notepad open". IntentParser reads the same plain form, so both agree.
+        return Rewritten(transcript);
     }
+
+    private static ParsedCommand? Rewritten(string transcript) =>
+        EverydayEnglish.Rewrite(transcript) is { } plain && ParseText(Prepare(plain)) is { Verb: not CommandVerb.ForceClose } understood ? understood : null;
 
     /// <summary>The whole utterance as a command, with no noise skipped. IntentParser uses it, as it skips noise itself.</summary>
     internal static ParsedCommand? ParseWithoutSalvage(string transcript) => ParseText(Prepare(transcript));
 
     private static string Prepare(string transcript) =>
-        FixVerb(CollapseRepeats(ApplySelfCorrection(TextNormalizer.Normalize(NoisyTranscript.RepairAppNames(transcript)))));
+        FixVerb(CollapseRepeats(ApplySelfCorrection(Fillers().Replace(TextNormalizer.Normalize(NoisyTranscript.RepairAppNames(transcript)), ""))));
+
+    /// <summary>"open notepad na", "close chrome bro", "open spotify right now": words after a command, not part of an app's name.
+    /// Kept out of TextNormalizer, which also compares contact and app names ("Karthik Da" is a name).</summary>
+    [GeneratedRegex(@"(?: (?:pls|plz|right now|na|naa|bro|yaar|yar|da|dude|buddy|quickly|immediately|asap|please|now|for me))+$")] private static partial Regex Fillers();
 
     private static ParsedCommand? ParseText(string text)
     {
@@ -126,6 +139,8 @@ public static partial class CommandParser
         var target = m.Groups["t"].Value;
         bool all = target.StartsWith("all ");
         if (all) target = target[4..];
+        // "close the chrome one": "the ... one" points at an app, it is not part of its name.
+        if (target.StartsWith("the ", StringComparison.Ordinal) && target.EndsWith(" one", StringComparison.Ordinal) && target.Length > 8) target = target[..^4];
         target = Determiners().Replace(target, "");
         target = AppSuffix().Replace(target, "").Trim();
         if (target.Length == 0 || target is "app" or "application" or "program") return null;

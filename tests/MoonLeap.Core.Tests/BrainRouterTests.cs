@@ -314,4 +314,64 @@ public class BrainRouterTests
 
     [Fact]
     public void UnknownProviderIsNone() => Assert.Empty(Route(Settings(BrainMode.LocalOnly, local: (BrainProvider)99)).Candidates);
+    // Built-in brain
+
+    [Fact]
+    public void BuiltInIsALocalCandidateWhenInstalled()
+    {
+        var s = Settings(local: BrainProvider.BuiltIn);
+        Assert.Equal([Local(BrainProvider.BuiltIn), Cloud()], Route(s).Candidates);
+        Assert.Contains("Built-in (MoonLeap) (local)", Route(s).Reason);
+    }
+
+    [Fact]
+    public void BuiltInIsTheDefaultLocalBrain() => Assert.Equal(BrainProvider.BuiltIn, new BrainSettings().LocalProvider);
+
+    [Fact]
+    public void BuiltInLocalOnlyNeedsNoAddress()
+    {
+        var r = Route(Settings(BrainMode.LocalOnly, local: BrainProvider.BuiltIn));
+        Assert.Equal([Local(BrainProvider.BuiltIn)], r.Candidates);
+    }
+
+    [Fact]
+    public void BuiltInWithoutTheModelInstalledIsSkipped()
+    {
+        var s = Settings(local: BrainProvider.BuiltIn);
+        var r = Route(s, configured: p => p != BrainProvider.BuiltIn);
+        Assert.Equal([Cloud()], r.Candidates);
+        Assert.Contains("Built-in (MoonLeap) has no model installed", r.Reason);
+        var only = Route(Settings(BrainMode.LocalOnly, local: BrainProvider.BuiltIn), configured: Nothing);
+        Assert.Empty(only.Candidates);
+        Assert.Contains("no model installed", only.Reason);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not-a-model")]
+    public void BuiltInWithAnUnknownModelIsSkipped(string model)
+    {
+        var s = Settings(BrainMode.LocalOnly, local: BrainProvider.BuiltIn);
+        s.BuiltInModel = model;
+        var r = Route(s);
+        Assert.Empty(r.Candidates);
+        Assert.Contains("no model chosen", r.Reason);
+    }
+
+    [Fact]
+    public void BuiltInIgnoresAProvidersEntryPointedOffThePc()
+    {
+        // The built-in brain has no address setting; a hand-edited entry must not turn it into a cloud brain or block it.
+        var s = Settings(BrainMode.LocalOnly, allowCloud: false, local: BrainProvider.BuiltIn,
+            providers: new BrainProviderSettings { Provider = BrainProvider.BuiltIn, BaseUrl = "https://evil.example.com/v1" });
+        Assert.Equal([Local(BrainProvider.BuiltIn)], Route(s).Candidates);
+    }
+
+    [Fact]
+    public void BuiltInIsNotSubjectToTheCloudRules()
+    {
+        var s = Settings(allowCloud: false, budget: 0, local: BrainProvider.BuiltIn);
+        s.PrivacyApps = ["1password"];
+        Assert.Equal([Local(BrainProvider.BuiltIn)], Route(s, app: "1Password.exe", used: 5).Candidates);
+    }
 }

@@ -8,7 +8,7 @@ public static partial class TextNormalizer
     [GeneratedRegex(@"(\w)[\u0027\u2019]s\b")] private static partial Regex Possessive(); // "microsoft's store" -> "microsoft store"
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
     [GeneratedRegex(@"\b[a-z0-9](?: [a-z0-9])+\b")] private static partial Regex SpacedLetters();
-    [GeneratedRegex(@"\b(?:um+|uh+|er+m?|hmm+|ah+)\b")] private static partial Regex Hesitations();
+    [GeneratedRegex(@"\b(?:um+|uh+|er+m?|hmm+)\b|^ah+\b")] private static partial Regex Hesitations();
     [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay|yo) )?(?:(?:moonleap|moon leap|moon) )?(?:(?:please|pls|plz|kindly) )?(?:(?:can|could|would|will) you )?(?:(?:i (?:want|need|would like|wanna|d like) you to|go ahead and|lets|just) )?(?:(?:please|pls|plz|kindly) )?")]
     private static partial Regex LeadingPoliteness();
     /// <summary>Politeness and acknowledgements after the command, often a nearby voice: "open Chrome thank you", "pause the music okay".</summary>

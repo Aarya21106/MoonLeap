@@ -457,7 +457,9 @@ When the rules return nothing for a sentence (and it was not chat text to type),
 - **Keys**: `BrainKeyVault` (Platform.Windows) keeps one DPAPI-encrypted file per provider in `%LOCALAPPDATA%\MoonLeap\keys\`; never in `settings.json`, never shown again (only a hint such as `gsk…abcd`). HTTP clients do not follow redirects, so a key cannot be carried to another host.
 - **Settings → Brains**: on/off, the fallback switch, mode, "Allow cloud brains" (off by default), the local program (Ollama / LM Studio / llama.cpp), address and model with **Test**, the cloud provider with key, model and Test, privacy apps, the daily cloud limit and the wait time.
 - **`MoonLeap.TrayHost --ask "say hi in 3 words" [--local|--cloud]`** prints which brain answered, local or cloud, the time and the tokens. `--say "…" --dry` shows the rewrite without doing anything.
-- Not yet: the built-in local brain (downloading llama-server and a GGUF model needs the owner's OK first), the native Gemini client, and the ChatGPT-plan route through Codex.
+- **Built-in brain** (`BrainProvider.BuiltIn`): `LocalBrainCatalog` (Core) pins the llama.cpp b13418 Vulkan engine (GitHub release digest) and three GGUF models (Hugging Face commit + LFS SHA-256). Settings → Brains installs them (`BrainInstaller`: resumable download, hash check, zip-slip guard, atomic move). `LocalBrainServer` (Platform.Windows) starts `llama-server.exe` hidden on a free loopback port with a per-launch API key (in the environment, not the command line), `--reasoning off`, inside a kill-on-close job object; retries on the CPU if the GPU load fails; stops after `BuiltInIdleMinutes`. A slow first load is not cancelled by a command's time limit.
+- **Everyday English and Tanglish** (§9.5 style, local rules): `EverydayEnglish.Rewrite` and `TanglishRules.Rewrite` turn messy or Tamil-English phrasing into the forms the parser reads, only when the sentence as said fails, and never for negations, questions or statements (`EverydayEnglishTests`, `TanglishRulesTests`). "ah" inside a sentence is kept (a Tamil particle), and `CommandRewriter.WorthAsking` keeps negated sentences away from brains.
+- Not yet: the native Gemini client and the ChatGPT-plan route through Codex.
 
 ---
 
@@ -759,7 +761,7 @@ A running `MoonLeap.TrayHost.exe` **locks its own exe**, so rebuilding while it 
 
 ## 19. Tests
 
-`tests/MoonLeap.Core.Tests` — **xUnit**, **1601 tests, all passing** (verified 2026-12-17, plus 62 in `tests/MoonLeap.Brain.Tests`; 759 before Phase 1 added 122 `SafetyGateTests`, then Phase 2 added 35 `CompanionTests` and 2 settings tests, and Phase 3 added 272: `HoldKeyMachineTests`, `DictationFormatterTests`, `PhrasingVariantsTests` and more; the Phase 3 fixes and Phase 4 brought it to 1601 with `BrainRouterTests`, `CommandRewriterTests`, `BrainCatalogTests` and `TokenLedgerTests`). They need no microphone, speech model or Windows UI because they test `MoonLeap.Core` only.
+`tests/MoonLeap.Core.Tests` — **xUnit**, **1972 tests, all passing** (verified 2026-12-17, plus 62 in `tests/MoonLeap.Brain.Tests`; 759 before Phase 1 added 122 `SafetyGateTests`, then Phase 2 added 35 `CompanionTests` and 2 settings tests, and Phase 3 added 272: `HoldKeyMachineTests`, `DictationFormatterTests`, `PhrasingVariantsTests` and more; the Phase 3 fixes and Phase 4 brought it to 1601 with `BrainRouterTests`, `CommandRewriterTests`, `BrainCatalogTests` and `TokenLedgerTests`). They need no microphone, speech model or Windows UI because they test `MoonLeap.Core` only.
 
 | Test file(s) | What they protect |
 | --- | --- |

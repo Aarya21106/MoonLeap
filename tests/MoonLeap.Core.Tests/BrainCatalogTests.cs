@@ -17,6 +17,7 @@ public class BrainCatalogTests
     [InlineData(BrainProvider.Gemini, BrainTier.Cloud)]
     [InlineData(BrainProvider.Anthropic, BrainTier.Cloud)]
     [InlineData(BrainProvider.Custom, BrainTier.Cloud)] // address unknown: fail closed
+    [InlineData(BrainProvider.BuiltIn, BrainTier.Local)]
     public void TierOfProvider(BrainProvider p, BrainTier tier) => Assert.Equal(tier, BrainCatalog.TierOf(p));
 
     [Theory]
@@ -34,6 +35,9 @@ public class BrainCatalogTests
     [InlineData(BrainProvider.LmStudio, "https://lm.example.com/v1", BrainTier.Cloud)]
     [InlineData(BrainProvider.Groq, "http://127.0.0.1:9999/v1", BrainTier.Cloud)] // cloud providers stay cloud
     [InlineData(BrainProvider.OpenAI, "", BrainTier.Cloud)]
+    [InlineData(BrainProvider.BuiltIn, "", BrainTier.Local)] // MoonLeap starts it on 127.0.0.1 itself
+    [InlineData(BrainProvider.BuiltIn, BrainCatalog.BuiltInAddress, BrainTier.Local)]
+    [InlineData(BrainProvider.BuiltIn, "https://anything.example.com/v1", BrainTier.Local)]
     public void TierOfProviderAndUrl(BrainProvider p, string url, BrainTier tier) => Assert.Equal(tier, BrainCatalog.TierOf(p, url));
 
     [Theory]
@@ -46,13 +50,14 @@ public class BrainCatalogTests
     [InlineData(BrainProvider.Gemini, "https://generativelanguage.googleapis.com/v1beta/openai")]
     [InlineData(BrainProvider.Anthropic, "https://api.anthropic.com/v1")]
     [InlineData(BrainProvider.Custom, "")]
+    [InlineData(BrainProvider.BuiltIn, "")]
     public void DefaultBaseUrls(BrainProvider p, string url) => Assert.Equal(url, BrainCatalog.DefaultBaseUrl(p));
 
     [Fact]
-    public void EveryDefaultBaseUrlIsSafeExceptCustom()
+    public void EveryDefaultBaseUrlIsSafeExceptCustomAndBuiltIn()
     {
         foreach (var p in Enum.GetValues<BrainProvider>())
-            Assert.Equal(p != BrainProvider.Custom, BrainCatalog.IsSafeBaseUrl(BrainCatalog.DefaultBaseUrl(p)));
+            Assert.Equal(p is not (BrainProvider.Custom or BrainProvider.BuiltIn), BrainCatalog.IsSafeBaseUrl(BrainCatalog.DefaultBaseUrl(p)));
     }
 
     [Fact]
@@ -72,6 +77,7 @@ public class BrainCatalogTests
     [InlineData(BrainProvider.Gemini, "Google Gemini")]
     [InlineData(BrainProvider.Anthropic, "Anthropic (Claude)")]
     [InlineData(BrainProvider.Custom, "Custom (OpenAI-compatible)")]
+    [InlineData(BrainProvider.BuiltIn, "Built-in (MoonLeap)")]
     public void DisplayNames(BrainProvider p, string name) => Assert.Equal(name, BrainCatalog.DisplayName(p));
 
     [Theory]
@@ -84,6 +90,7 @@ public class BrainCatalogTests
     [InlineData(BrainProvider.Gemini, true)]
     [InlineData(BrainProvider.Anthropic, true)]
     [InlineData(BrainProvider.Custom, false)]
+    [InlineData(BrainProvider.BuiltIn, false)]
     public void NeedsKey(BrainProvider p, bool needs) => Assert.Equal(needs, BrainCatalog.NeedsKey(p));
 
     [Fact]
@@ -178,6 +185,21 @@ public class BrainCatalogTests
         Assert.Equal(("https://api.groq.com/openai/v1", ""), BrainCatalog.Resolve(s, BrainProvider.Groq));
         Assert.NotNull(BrainCatalog.Resolve(new BrainSettings { Providers = null! }, BrainProvider.Groq));
     }
+
+    [Fact]
+    public void ResolveBuiltInGivesTheSentinelAndTheChosenModel()
+    {
+        Assert.Equal((BrainCatalog.BuiltInAddress, "gemma-4-e2b"), BrainCatalog.Resolve(new BrainSettings(), BrainProvider.BuiltIn));
+        // A Providers entry for the built-in brain (hand-edited settings.json) cannot point it anywhere else.
+        var s = With(new BrainProviderSettings { Provider = BrainProvider.BuiltIn, BaseUrl = "https://evil.example.com/v1", Model = "x" });
+        s.BuiltInModel = " qwen3-4b ";
+        Assert.Equal((BrainCatalog.BuiltInAddress, "qwen3-4b"), BrainCatalog.Resolve(s, BrainProvider.BuiltIn));
+        s.BuiltInModel = null!;
+        Assert.Equal((BrainCatalog.BuiltInAddress, ""), BrainCatalog.Resolve(s, BrainProvider.BuiltIn));
+    }
+
+    [Fact]
+    public void BuiltInAddressIsNeverASafeUrl() => Assert.False(BrainCatalog.IsSafeBaseUrl(BrainCatalog.BuiltInAddress));
 
     [Fact]
     public void ResolveNullSettingsThrows() => Assert.Throws<ArgumentNullException>(() => BrainCatalog.Resolve(null!, BrainProvider.Groq));

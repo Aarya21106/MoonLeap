@@ -15,7 +15,8 @@ public sealed record BrainRoute(IReadOnlyList<BrainCandidate> Candidates, string
 /// </summary>
 public static class BrainRouter
 {
-    /// <param name="isConfigured">The host's knowledge that the provider can be called (local server reachable, key saved).</param>
+    /// <param name="isConfigured">The host's knowledge that the provider can be called (local server reachable, key saved; for the
+    /// built-in brain: the runtime and the chosen model are installed).</param>
     public static BrainRoute Route(BrainSettings settings, BrainTask task, string? foregroundApp, int cloudTokensUsedToday, Func<BrainProvider, bool> isConfigured)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -74,6 +75,13 @@ public static class BrainRouter
     {
         tier = BrainTier.Cloud;
         if (!Enum.IsDefined(p)) return "Unknown brain provider";
+        if (p == BrainProvider.BuiltIn)
+        {
+            // MoonLeap's own brain has no address to check: it runs on this PC once its model is installed.
+            tier = BrainTier.Local;
+            if (LocalBrainCatalog.Find(settings.BuiltInModel) is null) return $"{Name(p)} has no model chosen";
+            return isConfigured(p) ? null : $"{Name(p)} has no model installed";
+        }
         if (BrainCatalog.Resolve(settings, p) is not { } resolved)
             return p == BrainProvider.Custom && string.IsNullOrWhiteSpace(Configured(settings, p)) ? $"{Name(p)} has no address" : $"{Name(p)} has an address that is not safe";
         tier = BrainCatalog.TierOf(p, resolved.BaseUrl);

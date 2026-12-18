@@ -6,7 +6,9 @@ using MoonLeap.Core.Models;
 
 namespace MoonLeap.Settings.Models;
 
-public enum InstallPhase { Downloading, Extracting }
+/// <summary>What an install is doing. The Runtime phases and Verifying are only used by <see cref="BrainInstaller"/>: the built-in brain's
+/// engine, set up before its first model, and the re-reading of a partly downloaded model before it is resumed.</summary>
+public enum InstallPhase { Downloading, Extracting, RuntimeDownloading, RuntimeExtracting, Verifying }
 
 public readonly record struct InstallProgress(InstallPhase Phase, long BytesDone, long BytesTotal);
 

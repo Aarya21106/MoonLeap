@@ -456,6 +456,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged, IDisposa
     public void Dispose()
     {
         _installCts?.Cancel();
+        _brainInstallCts?.Cancel();
         CancelBrainTests();
         if (_saveTimer.IsEnabled) SaveNow(); // do not lose the last change when the window closes
         _store.Dispose();

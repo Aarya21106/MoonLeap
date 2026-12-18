@@ -3,6 +3,7 @@ using System.Diagnostics;
 using MoonLeap.Brain;
 using MoonLeap.Core.Brain;
 using MoonLeap.Core.Settings;
+using MoonLeap.Platform.Windows.Brains;
 using MoonLeap.Platform.Windows.Settings;
 
 namespace MoonLeap.TrayHost;
@@ -19,9 +20,23 @@ internal static class BrainDesk
     static readonly Lock LedgerLock = new();
     static readonly ConcurrentDictionary<string, string> PickedModels = new(); // local server -> the model picked when none was chosen
 
+    static int idleMinutes = 10;
+    /// <summary>The built-in brain's llama.cpp server: started on first use, stopped after the idle time, killed with MoonLeap.</summary>
+    static readonly Lazy<LocalBrainServer> BuiltIn = new(() => new LocalBrainServer(() => TimeSpan.FromMinutes(Volatile.Read(ref idleMinutes))));
+
+    /// <summary>Stops the built-in brain if it is running (on exit; the job object also ends it if MoonLeap is killed).</summary>
+    public static void Shutdown()
+    {
+        if (BuiltIn.IsValueCreated) BuiltIn.Value.Dispose();
+    }
+
     public sealed record Outcome(BrainReply? Reply, BrainTier Tier, string Notes);
 
-    static bool Usable(BrainProvider p) => !BrainCatalog.NeedsKey(p) || BrainKeyVault.Exists(p);
+    static BrainSettings? current;
+
+    static bool Usable(BrainProvider p) => p == BrainProvider.BuiltIn
+        ? current is not null && LocalBrainCatalog.Find(current.BuiltInModel) is { } m && LocalBrainServer.IsInstalled(m)
+        : !BrainCatalog.NeedsKey(p) || BrainKeyVault.Exists(p);
 
     public static int CloudTokensToday()
     {
@@ -52,12 +67,20 @@ internal static class BrainDesk
 
     public static async Task<Outcome> AskAsync(BrainSettings settings, BrainTask task, BrainRequest request, string? foregroundApp, CancellationToken ct)
     {
+        current = settings;
+        Volatile.Write(ref idleMinutes, settings.BuiltInIdleMinutes);
         var route = BrainRouter.Route(settings, task, foregroundApp, CloudTokensToday(), Usable);
         if (route.Candidates.Count == 0) return new(null, BrainTier.Local, route.Reason);
         var notes = new List<string>();
         foreach (var candidate in route.Candidates)
         {
             var name = BrainCatalog.DisplayName(candidate.Provider);
+            if (candidate.Provider == BrainProvider.BuiltIn)
+            {
+                if (await AskBuiltInAsync(settings, request, ct) is { } built) return new(built, BrainTier.Local, string.Join("; ", notes));
+                notes.Add(lastBuiltInNote);
+                continue;
+            }
             if (BrainCatalog.Resolve(settings, candidate.Provider) is not { } where || string.IsNullOrEmpty(where.BaseUrl))
             {
                 notes.Add($"{name}: the address is not allowed (https, or a server on this PC)");
@@ -76,6 +99,32 @@ internal static class BrainDesk
             catch (BrainException ex) { notes.Add($"{name}: {ex.Message}"); }
         }
         return new(null, BrainTier.Local, string.Join("; ", notes));
+    }
+
+    static string lastBuiltInNote = "";
+
+    static async Task<BrainReply?> AskBuiltInAsync(BrainSettings settings, BrainRequest request, CancellationToken ct)
+    {
+        if (LocalBrainCatalog.Find(settings.BuiltInModel) is not { } model || !LocalBrainServer.IsInstalled(model))
+        {
+            lastBuiltInNote = "Built-in: no model installed (Settings > Brains)";
+            return null;
+        }
+        var server = BuiltIn.Value;
+        try
+        {
+            server.TouchIdle();
+            // The first call loads the model (seconds, longer on the CPU). The load is not tied to this command's time limit, so a slow
+            // first load finishes in the background and the next command finds the brain ready instead of starting the load again.
+            var ep = await server.EnsureEndpointAsync(model, CancellationToken.None).WaitAsync(ct);
+            var brain = BrainFactory.Create(BrainProvider.BuiltIn, BrainTier.Local, ep.BaseUrl, ep.Model, ep.ApiKey, Http, TimeSpan.FromSeconds(settings.TimeoutSeconds));
+            var reply = await brain.CompleteAsync(request, ct);
+            server.TouchIdle();
+            return reply;
+        }
+        catch (LocalBrainServerException ex) { lastBuiltInNote = $"Built-in: {ex.Message}"; }
+        catch (BrainException ex) { lastBuiltInNote = $"Built-in: {ex.Message}"; }
+        return null;
     }
 
     /// <summary>No model chosen for a local server: use what it has, preferring Gemma (small and good at short rewrites).</summary>
@@ -101,6 +150,7 @@ internal static class BrainDesk
         var timer = Stopwatch.StartNew();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(settings.TimeoutSeconds + 5));
         var outcome = await AskAsync(settings, BrainTask.Answer, request, null, cts.Token);
+        Shutdown(); // --ask is one question: do not leave the built-in brain running
         if (outcome.Reply is not { } reply)
         {
             Console.WriteLine($"No brain answered: {outcome.Notes}");

@@ -121,6 +121,32 @@ public partial class MainWindow : Window
 
     private async void OnTestLocalBrainClicked(object sender, RoutedEventArgs e) => await ViewModel.LocalBrain.TestAsync();
     private async void OnTestCloudBrainClicked(object sender, RoutedEventArgs e) => await ViewModel.CloudBrain.TestAsync();
+
+    private async void OnInstallBrainModelClicked(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not BrainModelItem item) return;
+        if (ViewModel.IsInstallingBrain)
+        {
+            MessageBox.Show(this, "Another brain model is being installed. Wait for it to finish or cancel it first.", "MoonLeap");
+            return;
+        }
+        await ViewModel.InstallBuiltInBrainAsync(item);
+    }
+
+    private void OnCancelBrainModelClicked(object sender, RoutedEventArgs e) => ViewModel.CancelBuiltInBrainInstall();
+
+    private void OnUseBrainModelClicked(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is BrainModelItem item) ViewModel.UseBuiltInBrain(item);
+    }
+
+    private void OnRemoveBrainModelClicked(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not BrainModelItem item) return;
+        var answer = MessageBox.Show(this, $"Remove {item.Title} from this PC?\n\nIt frees {item.DownloadText}. You can install it again later.", "Remove brain model",
+            MessageBoxButton.OKCancel, MessageBoxImage.Question);
+        if (answer == MessageBoxResult.OK) ViewModel.RemoveBuiltInBrain(item);
+    }
     private void OnAddBrainPrivacyAppClicked(object sender, RoutedEventArgs e) => ViewModel.AddBrainPrivacyApp();
     private void OnRemoveBrainKeyClicked(object sender, RoutedEventArgs e) => ViewModel.CloudBrain.RemoveKey();
 

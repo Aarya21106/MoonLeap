@@ -39,14 +39,24 @@ public static partial class CommandRewriter
         + "- open <folder> = open downloads\n"
         + "- open <Windows setting> settings = open bluetooth settings\n"
         + "Rules: reply with exactly one line in this language, or the single word NONE if the request is not one of these or is unclear. "
-        + "Never invent contact names, apps or songs that are not in the sentence. Translate other languages, slang and Hinglish into this language, "
-        + "keeping message text in the user's own words: \"bhai spotify pe believer chala do\" -> play Believer on spotify; "
-        + "\"WhatsApp pe mummy ko bol do main late hoon\" -> message mummy on WhatsApp saying main late hoon. "
+        + "Never invent contact names, apps or songs that are not in the sentence. Translate broken English, slang, Tamil and Tanglish into this language, "
+        + "keeping message text in the user's own words: \"spotify la believer podu\" -> play Believer on spotify; "
+        + "\"amma ku whatsapp la message anuppu naan late ah varen\" -> message amma on WhatsApp saying naan late ah varen. "
         + "Never output anything that force closes, kills, deletes, ends a task, shuts down or restarts: reply NONE.";
 
     private static readonly IReadOnlyList<string> Stop = ["\n"];
 
     /// <summary>The request to send: the fixed system prompt, then the sentence and the app in front on one line each.</summary>
+    /// <summary>
+    /// False for a sentence that says not to do something ("don't open chrome", "no need to call him", Tamil "venam"): a small model
+    /// tends to turn those into the opposite command, so they are never sent.
+    /// </summary>
+    public static bool WorthAsking(string transcript) => !Negation().IsMatch(transcript);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:don'?t|dont|do\s+not|never|not|no\s+need|nope|cancel|venam|vendam|vena|vendaam|venaam)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex Negation();
+
     public static BrainRequest BuildRequest(string transcript, string? foregroundApp)
     {
         var sentence = OneLine(transcript, MaxSentenceLength);

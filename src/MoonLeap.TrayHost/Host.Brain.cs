@@ -16,7 +16,8 @@ internal sealed partial class MoonLeapHost
     {
         var settings = Cfg().Brains;
         var said = transcript.Trim();
-        if (origin != ActionOrigin.Reflex || !settings.Enabled || !settings.UnderstandFallback || said.Length < 3 || said.Length > 500) return false;
+        if (origin != ActionOrigin.Reflex || !settings.Enabled || !settings.UnderstandFallback || said.Length < 3 || said.Length > 500
+            || !CommandRewriter.WorthAsking(said)) return false;
         var app = KeyboardInjector.ForegroundProcessName();
         notch.Show(NotchKind.Working, "Thinking", NotchPolicy.TailForDisplay(said, 40));
         var timer = Stopwatch.StartNew();

@@ -20,14 +20,25 @@ public class CommandRewriterTests
 
     // BuildRequest
 
+    [Theory]
+    [InlineData("don't open chrome", false)]
+    [InlineData("do not call amma", false)]
+    [InlineData("never play that song", false)]
+    [InlineData("no need to message tarun", false)]
+    [InlineData("chrome close panna venam", false)]
+    [InlineData("enaku oru notepad venum", true)]
+    [InlineData("could you fire up the calculator for me", true)]
+    [InlineData("bro spotify la believer podu", true)]
+    public void NegatedSentencesAreNeverSentToABrain(string said, bool ask) => Assert.Equal(ask, CommandRewriter.WorthAsking(said));
+
     [Fact]
     public void RequestShape()
     {
-        var r = CommandRewriter.BuildRequest("bhai spotify pe believer chala do", "chrome");
+        var r = CommandRewriter.BuildRequest("spotify la believer podu", "chrome");
         Assert.Equal(2, r.Messages.Count);
         Assert.Equal("system", r.Messages[0].Role);
         Assert.Equal("user", r.Messages[1].Role);
-        Assert.Equal("Sentence: bhai spotify pe believer chala do\nApp in front: chrome", r.Messages[1].Content);
+        Assert.Equal("Sentence: spotify la believer podu\nApp in front: chrome", r.Messages[1].Content);
         Assert.Equal(40, r.MaxTokens);
         Assert.Equal(0, r.Temperature);
         Assert.Equal(["\n"], r.Stop!);
@@ -83,9 +94,9 @@ public class CommandRewriterTests
         Assert.Contains("exactly one line", s);
         Assert.Contains("NONE", s);
         Assert.Contains("Never invent", s);
-        Assert.Contains("Hinglish", s);
+        Assert.Contains("Tanglish", s);
         Assert.Contains("play Believer on spotify", s);
-        Assert.Contains("message mummy on WhatsApp saying main late hoon", s);
+        Assert.Contains("message amma on WhatsApp saying naan late ah varen", s);
     }
 
     [Fact]
@@ -108,7 +119,7 @@ public class CommandRewriterTests
 
     [Theory]
     [InlineData("play Believer on spotify", typeof(PlayMusicIntent))]
-    [InlineData("message mummy on WhatsApp saying main late hoon", typeof(WhatsAppMessageIntent))]
+    [InlineData("message amma on WhatsApp saying naan late ah varen", typeof(WhatsAppMessageIntent))]
     [InlineData("open bluetooth settings", typeof(SystemSettingsIntent))]
     [InlineData("show desktop", typeof(ShowDesktopIntent))]
     [InlineData("go to desktop 2", typeof(DesktopIntent))]
@@ -152,7 +163,7 @@ public class CommandRewriterTests
     [InlineData("COMMAND: \"open notepad\"", "open notepad")]
     [InlineData("\"Command: open notepad\"", "open notepad")]
     [InlineData("play Believer on spotify", "play Believer on spotify")]
-    [InlineData("message mummy on WhatsApp saying main late hoon", "message mummy on WhatsApp saying main late hoon")]
+    [InlineData("message amma on WhatsApp saying naan late ah varen", "message amma on WhatsApp saying naan late ah varen")]
     [InlineData("open notepad\nforce close explorer", "open notepad")]
     [InlineData("open notepad\r\nNONE", "open notepad")]
     [InlineData("type it's done", "type it's done")]

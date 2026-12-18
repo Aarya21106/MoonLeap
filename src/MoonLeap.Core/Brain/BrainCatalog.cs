@@ -7,12 +7,19 @@ namespace MoonLeap.Core.Brain;
 public static class BrainCatalog
 {
     /// <summary>
+    /// What <see cref="Resolve"/> returns as the address of the built-in brain. It is deliberately not a URL (it fails
+    /// <see cref="IsSafeBaseUrl"/> and every HTTP client), so nothing is ever sent to it: the host swaps it for the address of the
+    /// llama-server it starts on demand.
+    /// </summary>
+    public const string BuiltInAddress = "builtin";
+
+    /// <summary>
     /// Where the provider runs. Custom is Cloud here, because its address is unknown: ask with
     /// <see cref="TierOf(BrainProvider, string)"/> once the address is known.
     /// </summary>
     public static BrainTier TierOf(BrainProvider p) => p switch
     {
-        BrainProvider.Ollama or BrainProvider.LmStudio or BrainProvider.LlamaServer => BrainTier.Local,
+        BrainProvider.Ollama or BrainProvider.LmStudio or BrainProvider.LlamaServer or BrainProvider.BuiltIn => BrainTier.Local,
         _ => BrainTier.Cloud,
     };
 
@@ -20,15 +27,18 @@ public static class BrainCatalog
     /// Where the provider really runs, given the address it will be called at. Cloud providers are always Cloud. Local servers and
     /// Custom are Local only when the address is on this PC (loopback); pointed anywhere else, the words leave the PC, so they are Cloud
     /// and get the cloud rules (Allow cloud, the budget, privacy apps). An empty address means the provider's default.
+    /// The built-in brain is always Local: MoonLeap starts it itself, on 127.0.0.1, whatever address is passed.
     /// </summary>
     public static BrainTier TierOf(BrainProvider p, string baseUrl)
     {
+        if (p == BrainProvider.BuiltIn) return BrainTier.Local;
         if (p is not (BrainProvider.Ollama or BrainProvider.LmStudio or BrainProvider.LlamaServer or BrainProvider.Custom)) return BrainTier.Cloud;
         var url = string.IsNullOrWhiteSpace(baseUrl) ? DefaultBaseUrl(p) : baseUrl.Trim();
         return Uri.TryCreate(url, UriKind.Absolute, out var uri) && IsLoopbackHost(uri) ? BrainTier.Local : BrainTier.Cloud;
     }
 
-    /// <summary>The provider's OpenAI-compatible root (the "/v1" level). Empty for Custom: the user must give one.</summary>
+    /// <summary>The provider's OpenAI-compatible root (the "/v1" level). Empty for Custom (the user must give one) and for the
+    /// built-in brain (its port is picked each time it starts).</summary>
     public static string DefaultBaseUrl(BrainProvider p) => p switch
     {
         BrainProvider.Ollama => "http://127.0.0.1:11434/v1",
@@ -60,6 +70,7 @@ public static class BrainCatalog
         BrainProvider.Gemini => "Google Gemini",
         BrainProvider.Anthropic => "Anthropic (Claude)",
         BrainProvider.Custom => "Custom (OpenAI-compatible)",
+        BrainProvider.BuiltIn => "Built-in (MoonLeap)",
         _ => p.ToString(),
     };
 
@@ -72,11 +83,13 @@ public static class BrainCatalog
     /// <summary>
     /// The effective base URL (no trailing slash) and model for a provider: the user's choice from settings, else the defaults.
     /// Null when the address is missing (Custom with none) or not safe (see <see cref="IsSafeBaseUrl"/>). The model may be empty:
-    /// the user has not picked one and the provider has no default.
+    /// the user has not picked one and the provider has no default. The built-in brain resolves to (<see cref="BuiltInAddress"/>,
+    /// <see cref="BrainSettings.BuiltInModel"/>); its Providers entry, if any, is ignored.
     /// </summary>
     public static (string BaseUrl, string Model)? Resolve(BrainSettings settings, BrainProvider p)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        if (p == BrainProvider.BuiltIn) return (BuiltInAddress, (settings.BuiltInModel ?? "").Trim());
         var chosen = (settings.Providers ?? []).LastOrDefault(s => s is not null && s.Provider == p);
         var url = chosen?.BaseUrl?.Trim() is { Length: > 0 } u ? u : DefaultBaseUrl(p);
         var model = chosen?.Model?.Trim() is { Length: > 0 } m ? m : DefaultModel(p);

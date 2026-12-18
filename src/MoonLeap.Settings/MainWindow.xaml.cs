@@ -89,6 +89,16 @@ public partial class MainWindow : Window
 
     private void OnOpenModelsClicked(object sender, RoutedEventArgs e) => ViewModel.OpenModelsFolder();
 
+    private async void OnWakeModelActionClicked(object sender, RoutedEventArgs e)
+    {
+        var item = ViewModel.WakeModel;
+        if (item.Busy) { ViewModel.CancelWakeInstall(); return; }
+        if (!item.Installed) { await ViewModel.InstallWakeModelAsync(); return; }
+        var answer = MessageBox.Show(this, $"Remove the Hey Moon listener from this PC? Hey Moon is turned off.\n\n{item.Location}\n\nYou can install it again later.",
+            "Remove Hey Moon model", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+        if (answer == MessageBoxResult.OK) ViewModel.UninstallWakeModel(); // a failure is shown on the card
+    }
+
     private async void OnSaveKeyClicked(object sender, RoutedEventArgs e)
     {
         var key = ApiKeyBox.Password;

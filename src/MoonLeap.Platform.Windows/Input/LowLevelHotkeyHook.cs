@@ -48,6 +48,28 @@ public sealed class LowLevelHotkeyHook : IDisposable
     /// </summary>
     public void CaptureAnswers(Action<bool>? sink) => _answerSink = sink;
 
+    /// <summary>
+    /// Esc pressed twice within a second (the agent's stop key). Raised on a thread-pool thread, never on the hook thread; Esc itself is
+    /// not swallowed. Auto-repeat while Esc is held does not count, and MoonLeap's own injected Esc never triggers it.
+    /// </summary>
+    public event Action? EscapeTwice;
+    private long _lastEscDown;
+    private bool _escHeld;
+
+    private void TrackEscape(bool down, bool up)
+    {
+        if (up) { _escHeld = false; return; }
+        if (!down || _escHeld) return; // auto-repeat
+        _escHeld = true;
+        long now = Environment.TickCount64;
+        if (_lastEscDown != 0 && now - _lastEscDown <= 1000)
+        {
+            _lastEscDown = 0;
+            if (EscapeTwice is { } handler) ThreadPool.QueueUserWorkItem(_ => handler());
+        }
+        else _lastEscDown = now;
+    }
+
     public ChannelReader<HotkeySignal> Signals => _signals.Reader;
 
     /// <summary>Whether holding Right Alt dictates (Settings → Dictation). Read on every key event.</summary>
@@ -106,6 +128,7 @@ public sealed class LowLevelHotkeyHook : IDisposable
             {
                 bool down = wParam == WmKeyDown || wParam == WmSysKeyDown;
                 bool up = wParam == WmKeyUp || wParam == WmSysKeyUp;
+                if (info.vkCode == 0x1B) TrackEscape(down, up); // before the answer keys, which may swallow Esc
                 if (up && _swallowedVk == (int)info.vkCode) { _swallowedVk = 0; return new LRESULT(1); }
                 if (down && TryAnswerKey(info.vkCode)) return new LRESULT(1);
                 bool altGrCtrl = info.vkCode == 0xA2 && info.scanCode == AltGrFakeCtrlScan; // not a real Ctrl press

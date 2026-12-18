@@ -153,6 +153,7 @@ internal sealed partial class MoonLeapHost
             notch.Show(NotchKind.Error, "Cloud speech failed", ex.Message);
             return;
         }
+        text = CleanWakeTranscript(heard, text); // "moon, open notepad" after Hey Moon is "Open notepad" (Host.Wake.cs)
         if (raw is not null)
         {
             var stem = Path.Combine(corpusDir!, DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));

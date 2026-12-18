@@ -179,6 +179,32 @@ public sealed class BrainSettings
     public int MaxSteps { get; set; } = 12;
 }
 
+/// <summary>"Hey Moon": an on-device keyword spotter listens for the wake phrase, then MoonLeap listens like Ctrl+Win until you stop.</summary>
+public sealed class WakeWordSettings
+{
+    /// <summary>Off until the user turns it on (the microphone stays open while it is on; nothing leaves the PC).</summary>
+    public bool Enabled { get; set; }
+    public string Phrase { get; set; } = "hey moon";
+    /// <summary>0.1 (wakes easily, more false wakes) to 0.9 (strict).</summary>
+    public double Sensitivity { get; set; } = 0.5;
+    /// <summary>Seconds of silence that end the command after the wake phrase.</summary>
+    public double EndSilenceSeconds { get; set; } = 1.0;
+}
+
+/// <summary>How MoonLeap acts on the screen: instant commands ("new tab", "scroll down") and the agent for longer tasks.</summary>
+public sealed class AgentSettings
+{
+    public bool InstantCommands { get; set; } = true;
+    /// <summary>When neither the rules nor a one-line rewrite can do it, let a brain read the screen and act step by step.</summary>
+    public bool Enabled { get; set; } = true;
+    /// <summary>DryRun only points; Drive uses the real mouse and keyboard; Background uses UI Automation with the pointer still.</summary>
+    public ActModeSetting Mode { get; set; } = ActModeSetting.Background;
+    public int MaxSteps { get; set; } = 15;
+    public int StepTimeoutSeconds { get; set; } = 30;
+}
+
+public enum ActModeSetting { DryRun, Drive, Background }
+
 public sealed class PrivacySettings
 {
     public DebugAudioMode DebugAudio { get; set; } = DebugAudioMode.Off;
@@ -195,12 +221,19 @@ public sealed class MoonLeapSettings
     public CommandSettings Commands { get; set; } = new();
     public DictationSettings Dictation { get; set; } = new();
     public BrainSettings Brains { get; set; } = new();
+    public WakeWordSettings WakeWord { get; set; } = new();
+    public AgentSettings Agent { get; set; } = new();
     public PrivacySettings Privacy { get; set; } = new();
 
     /// <summary>Clamps values to the ranges the UI offers, so a hand-edited file cannot break the app.</summary>
     public MoonLeapSettings Normalize()
     {
-        General ??= new(); Notch ??= new(); Companion ??= new(); Speech ??= new(); Commands ??= new(); Privacy ??= new(); Dictation ??= new(); Brains ??= new();
+        General ??= new(); Notch ??= new(); Companion ??= new(); Speech ??= new(); Commands ??= new(); Privacy ??= new(); Dictation ??= new(); Brains ??= new(); WakeWord ??= new(); Agent ??= new();
+        WakeWord.Phrase = string.IsNullOrWhiteSpace(WakeWord.Phrase) ? "hey moon" : WakeWord.Phrase.Trim().ToLowerInvariant();
+        WakeWord.Sensitivity = Math.Clamp(WakeWord.Sensitivity, 0.1, 0.9);
+        WakeWord.EndSilenceSeconds = Math.Clamp(WakeWord.EndSilenceSeconds, 0.5, 3.0);
+        Agent.MaxSteps = Math.Clamp(Agent.MaxSteps, 1, 50);
+        Agent.StepTimeoutSeconds = Math.Clamp(Agent.StepTimeoutSeconds, 5, 120);
         Brains.Providers = (Brains.Providers ?? []).Where(b => b is not null).GroupBy(b => b.Provider).Select(g => g.Last()).ToList();
         foreach (var b in Brains.Providers) { b.Model = (b.Model ?? "").Trim(); b.BaseUrl = (b.BaseUrl ?? "").Trim(); }
         Brains.PrivacyApps = (Brains.PrivacyApps ?? []).Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(200).ToList();

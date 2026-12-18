@@ -180,6 +180,7 @@ internal sealed partial class MoonLeapHost : IDisposable
 
         StartNotch();
         talk.Level += notch.SetLevel;
+        StartWakeWord(); // "Hey Moon", when it is on in Settings (Host.Wake.cs)
 
         // Three independent stages, so none of them can make another miss something:
         //   this loop     only starts and stops recordings, and never waits;
@@ -330,6 +331,7 @@ internal sealed partial class MoonLeapHost : IDisposable
     public void Dispose()
     {
         BrainDesk.Shutdown();
+        DisposeWakeWord();
         companion?.Dispose();
         window?.Dispose();
         hook?.Dispose();

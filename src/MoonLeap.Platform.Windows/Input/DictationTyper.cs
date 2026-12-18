@@ -65,10 +65,12 @@ public static unsafe class DictationTyper
                     var check = Check(expectedWindow);
                     if (check != TypeOutcome.Typed) return (check, typed);
                     int length = char.IsHighSurrogate(text[at]) && at + 1 < text.Length ? 2 : 1; // a surrogate pair goes together
-                    KeyboardInjector.TypeText(text.Substring(at, length));
+                    // Real key presses where the keyboard layout has the character (Unicode events otherwise), about 15 ms apart:
+                    // Windows 11 Notepad garbles fast Unicode key events ("phase six" came out as "sssse xxx" at 2 ms).
+                    KeyboardInjector.TypeCharAsKey(text.Substring(at, length), expectedWindow);
                     typed += length;
                     at += length;
-                    PauseBriefly();
+                    Thread.Sleep(10);
                 }
             }
             else

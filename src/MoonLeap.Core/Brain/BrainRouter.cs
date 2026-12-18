@@ -37,7 +37,10 @@ public static class BrainRouter
             {
                 // "Use the cloud" never quietly becomes local: if the cloud brain cannot be used, no brain is used.
                 var p = settings.CloudProvider;
-                if (Check(settings, p, isConfigured, out var tier) is { } why) return None(why);
+                if (Check(settings, p, isConfigured, out var tier) is { } why)
+                    return None(tier == BrainTier.Cloud && MissingKey(settings, p, isConfigured)
+                        ? $"Cloud only is on, but no {Name(p)} key is saved — add a key in Settings > Brains or switch Mode to Auto."
+                        : why);
                 if (cloudBlock is not null) return None($"Cloud only, but {cloudBlock}");
                 return One(p, tier, $"Cloud only: {Name(p)}");
             }
@@ -88,6 +91,11 @@ public static class BrainRouter
         if (!isConfigured(p)) return tier == BrainTier.Local ? $"{Name(p)} is not running or not set up" : $"{Name(p)} has no key saved";
         return null;
     }
+
+    /// <summary>The provider has a usable cloud address but no key saved (the one thing the user can fix in Settings).</summary>
+    private static bool MissingKey(BrainSettings settings, BrainProvider p, Func<BrainProvider, bool> isConfigured) =>
+        p != BrainProvider.BuiltIn && Enum.IsDefined(p) && BrainCatalog.Resolve(settings, p) is { } resolved
+        && BrainCatalog.TierOf(p, resolved.BaseUrl) == BrainTier.Cloud && !isConfigured(p);
 
     private static string? Configured(BrainSettings settings, BrainProvider p) =>
         (settings.Providers ?? []).LastOrDefault(s => s is not null && s.Provider == p)?.BaseUrl;

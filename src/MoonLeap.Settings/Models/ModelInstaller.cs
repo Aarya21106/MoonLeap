@@ -32,7 +32,8 @@ public static class ModelInstaller
         return client;
     }
 
-    public static async Task InstallAsync(ModelInfo model, IProgress<InstallProgress> progress, CancellationToken ct)
+    /// <param name="findRoot">Finds the model's folder in the unpacked archive; speech models by default, see <see cref="ModelLocations.FindModelRoot"/>.</param>
+    public static async Task InstallAsync(ModelInfo model, IProgress<InstallProgress> progress, CancellationToken ct, Func<string, string?>? findRoot = null)
     {
         var root = ModelLocations.UserRoot;
         var work = Path.Combine(root, ".work-" + model.Id);
@@ -51,7 +52,7 @@ public static class ModelInstaller
             Directory.CreateDirectory(extracted);
             await ExtractAsync(archive, extracted, ct).ConfigureAwait(false);
 
-            var source = ModelLocations.FindModelRoot(extracted)
+            var source = (findRoot ?? ModelLocations.FindModelRoot)(extracted)
                 ?? throw new ModelInstallException("The download did not contain a complete model. Nothing was installed.");
 
             var target = Path.Combine(root, model.Id);

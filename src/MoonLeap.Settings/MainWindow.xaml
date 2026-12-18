@@ -1040,6 +1040,53 @@
 
                     </StackPanel>
 
+                    <!-- Hey Moon: an on-device keyword spotter starts listening without the hotkey. -->
+                    <TextBlock Text="Hey Moon" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Icon="&#xE720;" Title="Say “Hey Moon” to start" Description="The microphone listens on this PC for “Hey Moon” only; nothing is recorded or sent until you say it.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding WakeWordEnabled}" AutomationProperties.Name="Say Hey Moon to start" />
+                            </c:SettingRow>
+                            <c:SettingRow Icon="&#xE896;" Title="Listener model" Description="A 17 MB English keyword model that runs on this PC. Turning Hey Moon on installs it.">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse>
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding WakeStatusOk}" Value="True"><Setter Property="Fill" Value="{DynamicResource Brush.Success}" /></DataTrigger>
+                                                    <DataTrigger Binding="{Binding WakeModel.IsError}" Value="True"><Setter Property="Fill" Value="{DynamicResource Brush.Danger}" /></DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0" MaxWidth="260">
+                                        <TextBlock Text="{Binding WakeStatus}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
+                                        <ProgressBar Height="4" Margin="0,4,0,0" Minimum="0" Maximum="100" Value="{Binding WakeModel.Percent, Mode=OneWay}"
+                                                     IsIndeterminate="{Binding WakeModel.Indeterminate}" Foreground="{DynamicResource Brush.Accent}"
+                                                     Visibility="{Binding WakeModel.Busy, Converter={StaticResource BoolToVisibility}}" />
+                                    </StackPanel>
+                                    <Button Content="{Binding WakeModel.ActionLabel}" Padding="12,5" VerticalAlignment="Center" Click="OnWakeModelActionClicked"
+                                            AutomationProperties.Name="Install, cancel or remove the Hey Moon model" />
+                                </StackPanel>
+                            </c:SettingRow>
+                            <c:SettingRow Icon="&#xE767;" Title="How easily it wakes" Description="Left wakes more easily, sometimes by mistake. Right is stricter; you may need to repeat it.">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Easily" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource Brush.TextMuted}" />
+                                    <Slider Width="150" Minimum="0.1" Maximum="0.9" TickFrequency="0.05" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                            Value="{Binding WakeSensitivity}" AutomationProperties.Name="How easily Hey Moon wakes" />
+                                    <TextBlock Text="Strict" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{DynamicResource Brush.TextMuted}" />
+                                </StackPanel>
+                            </c:SettingRow>
+                            <c:SettingRow Icon="&#xE916;" Title="A pause this long ends the command" Description="After “Hey Moon”, MoonLeap listens until you stop talking (10 seconds at most).">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider Width="170" Minimum="0.5" Maximum="3" TickFrequency="0.1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                            Value="{Binding WakeEndSilenceSeconds}" AutomationProperties.Name="Pause that ends the command" />
+                                    <TextBlock Style="{StaticResource SliderValue}" Text="{Binding WakeEndSilenceSeconds, StringFormat={}{0:0.0} s}" />
+                                </StackPanel>
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+
                     <TextBlock Text="Recognition" Style="{StaticResource Text.GroupTitle}" />
                     <Border Style="{StaticResource Card}">
                         <c:SettingsCard>

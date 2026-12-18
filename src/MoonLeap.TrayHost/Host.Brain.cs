@@ -12,7 +12,10 @@ namespace MoonLeap.TrayHost;
 // brain can never act directly. A line the rules still do not understand is dropped.
 internal sealed partial class MoonLeapHost
 {
-    async Task<bool> TryBrainRewriteAsync(string transcript)
+    int toldNoBrain; // 1 once the notch has said no brain is available (once per session)
+
+    /// <summary>The one-line rewrite. <see cref="TryBrainRewriteAsync"/> (Host.Agent.cs) calls it first, then the agent if it found no command.</summary>
+    async Task<bool> TryOneLineRewriteAsync(string transcript)
     {
         var settings = Cfg().Brains;
         var said = transcript.Trim();
@@ -30,7 +33,12 @@ internal sealed partial class MoonLeapHost
         if (outcome.Reply is not { } reply)
         {
             if (outcome.Notes.Length > 0) Console.WriteLine($"  brain: {outcome.Notes}");
-            return false;
+            // Say why once per session (not "Didn't catch that"); after that the usual notch, so it does not nag.
+            if (Interlocked.Exchange(ref toldNoBrain, 1) != 0) return false;
+            Console.WriteLine($"  -> NotUnderstood, and no brain could help: \"{NotchPolicy.TailForDisplay(said, 60)}\"");
+            notch.Show(NotchKind.Warning, "No brain available", outcome.Notes.Contains("key", StringComparison.OrdinalIgnoreCase)
+                ? "Add a key in Settings > Brains" : "Open Settings > Brains");
+            return true;
         }
         var result = CommandRewriter.ParseReply(reply.Text, IsPlainCommand);
         Console.WriteLine($"  brain {reply.Model} ({outcome.Tier.ToString().ToLowerInvariant()}) {timer.ElapsedMilliseconds} ms, {reply.InputTokens}+{reply.OutputTokens} tokens: "

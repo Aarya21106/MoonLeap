@@ -49,7 +49,15 @@ internal sealed partial class MoonLeapHost
             return;
         }
 
-        switch (IntentParser.Parse(transcript))
+        var intent = IntentParser.Parse(transcript);
+        // "new tab", "scroll down", "again": keys for the window in front (Host.Instant.cs). False means use what the words mean without them.
+        if (intent is InstantIntent or RepeatIntent)
+        {
+            if (await TryInstantAsync(intent)) return;
+            intent = intent is InstantIntent { Fallback: var fallback } ? fallback : IntentParser.ParseWithoutInstant(transcript);
+        }
+
+        switch (intent)
         {
             case WebSearchIntent search:
                 if (!Cfg().Commands.ChromeSearch) { Blocked("Chrome search"); break; }

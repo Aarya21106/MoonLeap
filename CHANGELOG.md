@@ -6,6 +6,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- "Hey Moon": say it to start MoonLeap without the hotkey ("Hey Moon, open notepad" in one breath works). Detection runs on this PC with a 17 MB model; off until you turn it on in Settings → Speech.
+- Instant screen commands, no brain needed: "new tab", "close tab", "next tab", "reopen closed tab", "go back", "refresh", "go to youtube.com", "search cats in a new tab", "scroll down", "again", "a little more", "page down", "go to the top", "zoom in", "select all", "copy", "paste", "undo", "erase it", "delete that", "save it", "save as", "find X on this page", "press control shift t" — also in Tanglish ("new tab open pannu").
+- MoonLeap reads the window in front as text (buttons, fields, links; never password fields) in about 0.05–0.15 s.
+- Agent mode: when nothing else understands a request, a brain reads the screen and acts step by step (asks before risky actions; Esc twice stops). Guide mode: "where is the Bluetooth setting?" points at it without clicking.
+- MoonLeap starts Ollama by itself when it is the local brain and is not running. Tamil words the speech model mishears ("open pane" for "open pannu") are understood.
+
+### Fixed
+
+- Dictation and typing into Windows 11 Notepad no longer garble fast text.
 - Built-in brain: Settings → Brains → Program "Built-in (recommended)" installs a local model in one click, like the speech models: Gemma 4 E2B (recommended, 3.1 GB), Qwen3 4B Instruct (2.5 GB) or Gemma 4 E4B (smartest, 5 GB). MoonLeap downloads its llama.cpp engine (31 MB) and the model, checks both against pinned SHA-256 hashes, starts the brain only when needed (locked to MoonLeap with a one-time key) and stops it after 10 idle minutes. No Ollama needed.
 - Understands everyday, imperfect English without any brain: "can u pls open notepad", "notepad open", "i want to listen believer song", "send tarun a message i'm late", "volume increase a little", "make a whatsapp video call to amma". Sentences that only talk about apps ("i opened notepad yesterday", "chrome is open", "don't open chrome") are never acted on.
 - Tanglish commands: "notepad open pannu", "chrome ah close pannu", "spotify la believer podu", "volume yethu", "tarun ku whatsapp la message anuppu naan late ah varen", "chrome la cricket score search pannu". Sentences that say not to do something are never sent to a brain.

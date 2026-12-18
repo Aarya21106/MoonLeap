@@ -1032,9 +1032,9 @@ Decided on 2026-12-16 (the full plan is in `Moonleap_build.md`; the reasoning is
 | P2 | Moon companion cursor and new icon (§11.1, §11.2) | Built and tested (`--companion-demo`) |
 | P3 | Dictate anywhere: hold Right Alt, or say "type …" (§10.8), plus the local understanding upgrade (§9.5) | Built and tested |
 | P4 | Brains page, providers and the Auto router (`--ask`), and the understand fallback (§9.6) | Built and tested (built-in local brain not yet) |
-| P5 | Reading the screen through UI Automation (`--uia-dump`) | Planned |
-| P6 | Command grammar and executor; Dry-run / Drive / Background modes (`--act`) | Planned |
-| P7 | Agent mode, guide mode, edit by voice | Planned |
+| P5 | Reading the screen through UI Automation (`--uia-dump`): `UiaSnapshotReader`, `TreePruner`/`TreeText`/`TreeDiff`; 50–140 ms per window | Built and tested |
+| P6 | Instant commands ("new tab", "erase it", "scroll down", "again"), `CommandGrammar`, `WindowsScreenActor` (`--act`) | Built and tested |
+| P7 | Agent mode (`AgentLoop`, `AgentPrompt`, `--agent`), guide mode ("where is …"), Esc twice stops; plus "Hey Moon" wake word (sherpa-onnx KWS) | Built; small local models are weak at multi-step tasks |
 | P8 | Browser DOM bridge: Chrome/Edge extension (`--dom-dump`) | Planned |
 | P9 | Skills: teach once, reflex forever | Planned |
 | P10 | Home, Activity and Insights pages | Planned |

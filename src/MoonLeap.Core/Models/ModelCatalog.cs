@@ -3,6 +3,7 @@ namespace MoonLeap.Core.Models;
 /// <summary>A speech model MoonLeap knows how to download. The folder name under <c>models/</c> is <see cref="Id"/>.</summary>
 /// <param name="Archive">File name on the sherpa-onnx "asr-models" release, without <c>.tar.bz2</c>.</param>
 /// <param name="Sha256">Lower-case SHA-256 of the archive, pinned here so a download is only used if it matches.</param>
+/// <param name="Release">The sherpa-onnx release tag the archive is attached to ("asr-models", or "kws-models" for the wake word).</param>
 public sealed record ModelInfo(
     string Id,
     string Title,
@@ -11,11 +12,12 @@ public sealed record ModelInfo(
     long DownloadBytes,
     int DiskMb,
     int RamMb,
-    string Sha256)
+    string Sha256,
+    string Release = "asr-models")
 {
     public const string ReleaseBase = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/";
 
-    public Uri Url => new($"{ReleaseBase}{Archive}.tar.bz2");
+    public Uri Url => new($"https://github.com/k2-fsa/sherpa-onnx/releases/download/{Release}/{Archive}.tar.bz2");
 }
 
 /// <summary>

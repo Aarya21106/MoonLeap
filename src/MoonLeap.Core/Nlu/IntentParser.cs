@@ -174,7 +174,22 @@ public static partial class IntentParser
     /// <summary>Whether a "contact" is really a pronoun ("call me when …", "call him back").</summary>
     private static bool IsPronoun(string contact) => contact.Split(' ', StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } words && Pronouns.Contains(words[0]);
 
-    public static Intent? Parse(string transcript) => KeepQuestion(transcript, ParseTanglish(transcript) ?? ParseWords(transcript, salvage: true));
+    public static Intent? Parse(string transcript)
+    {
+        var intent = KeepQuestion(transcript, ParseTanglish(transcript) ?? ParseWords(transcript, salvage: true));
+        return intent is InstantIntent instant ? instant with { Fallback = ParseWithoutInstant(transcript) } : intent;
+    }
+
+    [ThreadStatic] private static bool skipInstant;
+
+    /// <summary>What the words mean when instant commands ("new tab", "scroll down") are not in play: switched off, or no browser in front.</summary>
+    public static Intent? ParseWithoutInstant(string transcript)
+    {
+        var was = skipInstant;
+        skipInstant = true;
+        try { return KeepQuestion(transcript, ParseTanglish(transcript) ?? ParseWords(transcript, salvage: true)); }
+        finally { skipInstant = was; }
+    }
 
     /// <summary>"chrome close pannu", "spotify la believer podu": a Tanglish command, read in its English form.</summary>
     private static Intent? ParseTanglish(string transcript) =>
@@ -212,6 +227,9 @@ public static partial class IntentParser
         if (raw.Length == 0) return null;
         // Noise: an echoed verb ("open open Spotify") and app names heard in pieces ("go to what's up and ...", "play X on spot if I").
         raw = NoisyTranscript.RepairAppNames(NoisyTranscript.DedupeVerb(HeardAsMessage(VerbComma().Replace(raw, "$1 "))));
+        // "new tab", "scroll down", "erase it": keys for the window in front. Whole-utterance phrases only, before web search and app commands
+        // ("search cats in a new tab" is not a Google search from scratch; "close this tab" never closes the whole app).
+        if (!skipInstant && InstantCommands.Parse(raw) is { } instant) return instant;
 
         // "Go to WhatsApp and message Tarun ...": the app is named first, then the message command.
         if (ParseViaWhatsApp(raw) is { } via) return via;
@@ -283,7 +301,7 @@ public static partial class IntentParser
         {
             var intent = ParseWords(rest, salvage: false);
             // "so text me when you get home" is talk: a message with no clear boundary between name and words is not salvaged.
-            if (intent is null or WhatsAppLooseIntent) continue;
+            if (intent is null or WhatsAppLooseIntent or InstantIntent or RepeatIntent) continue; // keys are pressed only for a whole, clean phrase
             if (intent is AppIntent && CommandParser.ParseWithoutSalvage(rest) is not { Verb: not CommandVerb.ForceClose }) continue;
             return intent;
         }

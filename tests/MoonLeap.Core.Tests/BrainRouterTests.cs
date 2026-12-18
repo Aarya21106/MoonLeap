@@ -300,7 +300,27 @@ public class BrainRouterTests
     {
         var r = Route(Settings(BrainMode.CloudOnly), configured: p => p == BrainProvider.Ollama);
         Assert.Empty(r.Candidates);
-        Assert.Contains("no key", r.Reason);
+        // Says what to do, not just what is wrong.
+        Assert.Equal("Cloud only is on, but no Groq key is saved — add a key in Settings > Brains or switch Mode to Auto.", r.Reason);
+    }
+
+    [Fact]
+    public void CloudOnlyWithoutKeyNamesTheChosenCloudProvider()
+    {
+        var r = Route(Settings(BrainMode.CloudOnly, cloud: BrainProvider.OpenAI), configured: Nothing);
+        Assert.Empty(r.Candidates);
+        Assert.Contains("no OpenAI key is saved", r.Reason);
+    }
+
+    [Theory]
+    [InlineData(BrainTask.Rewrite)]
+    [InlineData(BrainTask.Answer)]
+    [InlineData(BrainTask.Agent)]
+    public void AutoWithCloudAllowedButNoKeyQuietlyUsesLocal(BrainTask task)
+    {
+        var r = Route(Settings(allowCloud: true), task, configured: p => p == BrainProvider.Ollama);
+        Assert.Equal([Local()], r.Candidates);
+        Assert.DoesNotContain("Cloud only", r.Reason);
     }
 
     [Fact]

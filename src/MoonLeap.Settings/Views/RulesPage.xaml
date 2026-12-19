@@ -1,0 +1,95 @@
+<UserControl x:Class="MoonLeap.Settings.Views.RulesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:MoonLeap.Settings.Controls"
+             xmlns:local="clr-namespace:MoonLeap.Settings"
+             xmlns:vm="clr-namespace:MoonLeap.Settings.ViewModels"
+             IsVisibleChanged="OnVisibleChanged">
+    <UserControl.Resources>
+        <local:CountToVisibilityConverter x:Key="ShowWhenAny" />
+        <BooleanToVisibilityConverter x:Key="ShowWhenTrue" />
+    </UserControl.Resources>
+
+    <StackPanel>
+        <TextBlock Text="Rules" Style="{StaticResource Text.PageTitle}" />
+        <TextBlock Text="Make your own commands by talking: “whenever I say anime time, open aniwatch.com in Brave”." Style="{StaticResource Text.PageSubtitle}" />
+        <c:PageIntro Text="A rule is a phrase (or two finger snaps) and what it does: open sites in a browser, open apps, say something or run a command." />
+
+        <!-- Rules: trigger, actions, on/off, delete. -->
+        <TextBlock Text="Your rules" Style="{StaticResource Text.GroupTitle}" />
+        <Border Style="{StaticResource Card}" Padding="16,14">
+            <StackPanel>
+                <TextBlock Text="No rules yet. Say “Hey Moon, new rule: when I say …” or add one below." Style="{StaticResource Text.Caption}"
+                           Visibility="{Binding RulesPage.IsEmpty, Converter={StaticResource ShowWhenTrue}}" />
+                <ItemsControl ItemsSource="{Binding RulesPage.Rules}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:RuleRow}">
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200" />
+                                    <ColumnDefinition Width="30" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="42" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Trigger}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="&#xE72A;" Style="{StaticResource Text.Icon}" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="{Binding Actions}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <CheckBox Grid.Column="3" Style="{StaticResource Switch}" IsChecked="{Binding Enabled}" Margin="12,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Rule on or off" />
+                                <Button Grid.Column="4" HorizontalAlignment="Right" VerticalAlignment="Center" Width="34" Height="32" Padding="0" Click="OnDeleteClicked" Tag="{Binding Id}" ToolTip="Delete" AutomationProperties.Name="Delete rule">
+                                    <TextBlock Text="&#xE74D;" Style="{StaticResource Text.Icon}" FontSize="13" />
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- Add rule: the same parser as speech. -->
+        <TextBlock Text="Add rule" Style="{StaticResource Text.GroupTitle}" />
+        <Border Style="{StaticResource Card}" Padding="16,14">
+            <StackPanel>
+                <TextBlock Text="Write it the way you would say it." Style="{StaticResource Text.Caption}" />
+                <DockPanel Margin="0,10,0,0">
+                    <Button DockPanel.Dock="Right" Content="Save rule" Padding="14,5" Margin="8,0,0,0" Click="OnSaveClicked" Style="{DynamicResource AccentButtonStyle}"
+                            Visibility="{Binding RulesPage.HasPending, Converter={StaticResource ShowWhenTrue}}" />
+                    <Button DockPanel.Dock="Right" Content="Check" Padding="14,5" Margin="8,0,0,0" Click="OnCheckClicked" />
+                    <TextBox Text="{Binding RulesPage.NewRuleText, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" KeyDown="OnRuleKeyDown"
+                             AutomationProperties.Name="New rule" />
+                </DockPanel>
+                <TextBlock Text="{Binding RulesPage.Status}" TextWrapping="Wrap" Margin="0,8,0,0" Style="{StaticResource Text.Caption}" />
+            </StackPanel>
+        </Border>
+
+        <TextBlock Text="Snaps" Style="{StaticResource Text.GroupTitle}" />
+        <Border Style="{StaticResource Card}">
+            <c:SettingsCard>
+                <c:SettingRow Icon="&#xE7C3;" Title="Snap to trigger" Description="Two finger snaps start your snap rule. The microphone stays open while this is on; audio is only checked on this PC, never kept or sent.">
+                    <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding SnapToTrigger}" AutomationProperties.Name="Snap to trigger" />
+                </c:SettingRow>
+            </c:SettingsCard>
+        </Border>
+
+        <TextBlock Text="How it works" Style="{StaticResource Text.GroupTitle}" />
+        <c:AdaptiveGrid MinColumnWidth="290" MaxColumns="2">
+            <c:InfoTile Icon="&#xE710;" Title="Make a rule">
+                <ItemsControl Style="{StaticResource PhraseList}" ItemsSource="{x:Static vm:RulesViewModel.Examples}" />
+            </c:InfoTile>
+            <c:InfoTile Icon="&#xE8FD;" Title="Use and manage them">
+                <ItemsControl Style="{StaticResource PhraseList}">
+                    <ItemsControl.Items>
+                        <TextBlock Text="“It's anime time” runs the rule" />
+                        <TextBlock Text="“What rules do I have”" />
+                        <TextBlock Text="“Delete the anime time rule”" />
+                        <TextBlock Text="“Turn off the startup tabs rule”" />
+                    </ItemsControl.Items>
+                </ItemsControl>
+            </c:InfoTile>
+        </c:AdaptiveGrid>
+        <Border Padding="14,12" CornerRadius="10" Margin="0,12,0,0" Background="{DynamicResource Brush.AccentSoft}">
+            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text}"
+                       Text="MoonLeap reads each rule back and asks before saving. Rules only open http/https sites, open apps by name, say something, or run a command through the usual safety checks; never files or scripts. Snaps are off by default and need exactly two, so typing and talking don't set them off." />
+        </Border>
+    </StackPanel>
+</UserControl>

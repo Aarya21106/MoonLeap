@@ -1,0 +1,87 @@
+<UserControl x:Class="MoonLeap.Settings.Views.BriefingPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sys="clr-namespace:System;assembly=mscorlib"
+             xmlns:c="clr-namespace:MoonLeap.Settings.Controls">
+    <StackPanel>
+        <TextBlock Text="Calendar &amp; email" Style="{StaticResource Text.PageTitle}" />
+        <TextBlock Text="Ask “what’s on my calendar today”, “any important mails” or “what’s my next meeting”." Style="{StaticResource Text.PageSubtitle}" />
+        <c:PageIntro Text="MoonLeap reads your calendar feed and unread mail (read-only) and gives you a short spoken briefing. The address and password are encrypted on this PC." />
+
+        <!-- Calendar -->
+        <TextBlock Text="Calendar" Style="{StaticResource Text.GroupTitle}" />
+        <Border Style="{StaticResource Card}">
+            <c:SettingsCard>
+                <c:SettingRow Icon="&#xE787;" Title="Secret calendar address (iCal / ICS)" Description="{Binding CalendarStatus}">
+                    <StackPanel Orientation="Horizontal">
+                        <PasswordBox x:Name="CalendarUrlBox" Width="200" VerticalContentAlignment="Center" AutomationProperties.Name="Secret calendar address" />
+                        <Button Content="Save" Padding="12,5" Margin="8,0,0,0" Click="OnSaveCalendarClicked" />
+                        <Button Content="Test" Padding="12,5" Margin="6,0,0,0" Click="OnTestCalendarClicked" AutomationProperties.Name="Test the calendar" />
+                        <Button Content="Remove" Padding="12,5" Margin="6,0,0,0" Click="OnRemoveCalendarClicked"
+                                Visibility="{Binding HasCalendarUrl, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+                </c:SettingRow>
+                <c:SettingRow Icon="&#xE71B;" Title="Open Google Calendar settings" Description="To copy your secret iCal address (steps below).">
+                    <Button Content="Open" Padding="12,5" Click="OnOpenGoogleCalendarClicked" />
+                </c:SettingRow>
+            </c:SettingsCard>
+        </Border>
+        <Expander Header="How to get your Google Calendar secret address" Margin="0,10,0,0">
+            <ItemsControl Style="{StaticResource PhraseList}" Margin="8,6,0,0">
+                <sys:String>1. Open Google Calendar on a computer and click the gear, then Settings.</sys:String>
+                <sys:String>2. On the left, under “Settings for my calendars”, click your calendar.</sys:String>
+                <sys:String>3. Scroll to “Integrate calendar” and copy “Secret address in iCal format” (ends in basic.ics).</sys:String>
+                <sys:String>4. Paste it above and press Save, then Test.</sys:String>
+                <sys:String>Outlook: Settings › Calendar › Shared calendars › Publish a calendar, then copy the ICS link.</sys:String>
+                <sys:String>Anyone with this address can read your calendar: keep it private. Reset it in Google if it leaks.</sys:String>
+            </ItemsControl>
+        </Expander>
+
+        <!-- Email -->
+        <TextBlock Text="Email" Style="{StaticResource Text.GroupTitle}" />
+        <Border Style="{StaticResource Card}">
+            <c:SettingsCard>
+                <c:SettingRow Icon="&#xE968;" Title="Mail server (IMAP)" Description="Secure IMAP on port 993. Gmail: imap.gmail.com, Outlook.com: outlook.office365.com.">
+                    <TextBox Width="220" Text="{Binding ImapHost, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Mail server" />
+                </c:SettingRow>
+                <c:SettingRow Icon="&#xE77B;" Title="Email address" Description="The account to read.">
+                    <TextBox Width="220" Text="{Binding ImapUser, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Email address" />
+                </c:SettingRow>
+                <c:SettingRow Icon="&#xE8D7;" Title="App password" Description="{Binding MailStatus}">
+                    <StackPanel Orientation="Horizontal">
+                        <PasswordBox x:Name="MailPasswordBox" Width="200" VerticalContentAlignment="Center" AutomationProperties.Name="Mail app password" />
+                        <Button Content="Save" Padding="12,5" Margin="8,0,0,0" Click="OnSavePasswordClicked" />
+                        <Button Content="Test" Padding="12,5" Margin="6,0,0,0" Click="OnTestMailClicked" AutomationProperties.Name="Test the mail sign-in" />
+                        <Button Content="Remove" Padding="12,5" Margin="6,0,0,0" Click="OnRemovePasswordClicked"
+                                Visibility="{Binding HasMailPassword, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+                </c:SettingRow>
+                <c:SettingRow Icon="&#xE71B;" Title="Create a Gmail app password" Description="Opens myaccount.google.com/apppasswords (steps below).">
+                    <Button Content="Open" Padding="12,5" Click="OnOpenAppPasswordsClicked" />
+                </c:SettingRow>
+            </c:SettingsCard>
+        </Border>
+        <Expander Header="How to create a Gmail app password" Margin="0,10,0,0">
+            <ItemsControl Style="{StaticResource PhraseList}" Margin="8,6,0,0">
+                <sys:String>Gmail does not accept your normal password here; it needs an app password.</sys:String>
+                <sys:String>1. Turn on 2-Step Verification: myaccount.google.com › Security › 2-Step Verification.</sys:String>
+                <sys:String>2. Open myaccount.google.com/apppasswords (the Open button above).</sys:String>
+                <sys:String>3. Type a name such as “MoonLeap” and press Create.</sys:String>
+                <sys:String>4. Copy the 16-letter password (the spaces don’t matter) and paste it above, then Save and Test.</sys:String>
+                <sys:String>MoonLeap only reads: it opens the inbox read-only, so nothing is marked read, moved or sent.</sys:String>
+                <sys:String>To stop access, delete the app password in your Google account, or press Remove here.</sys:String>
+            </ItemsControl>
+        </Expander>
+
+        <!-- Privacy -->
+        <TextBlock Text="Privacy" Style="{StaticResource Text.GroupTitle}" />
+        <Border Style="{StaticResource Card}">
+            <c:SettingsCard>
+                <c:SettingRow Icon="&#xE72E;" Title="Allow cloud for briefings"
+                              Description="Off: mail and calendar text goes only to a brain on this PC, or a simple summary is used. On: a cloud brain may summarize it too (only when the cloud is allowed in Brains).">
+                    <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding BriefingAllowCloud}" AutomationProperties.Name="Allow cloud for briefings" />
+                </c:SettingRow>
+            </c:SettingsCard>
+        </Border>
+    </StackPanel>
+</UserControl>

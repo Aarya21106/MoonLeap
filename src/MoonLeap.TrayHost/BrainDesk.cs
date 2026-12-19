@@ -65,6 +65,14 @@ internal static class BrainDesk
         }
     }
 
+    /// <summary>The tier of the brain the router would try first for <paramref name="task"/>; null when none could be used.</summary>
+    public static BrainTier? PreferredTier(BrainSettings settings, BrainTask task, string? foregroundApp)
+    {
+        current = settings;
+        var route = BrainRouter.Route(settings, task, foregroundApp, CloudTokensToday(), Usable);
+        return route.Candidates.Count == 0 ? null : route.Candidates[0].Tier;
+    }
+
     /// <summary>Whether any brain could take <paramref name="task"/> now (configured, allowed, within the daily cloud budget), without asking it.</summary>
     public static bool CanRoute(BrainSettings settings, BrainTask task, string? foregroundApp)
     {
@@ -119,6 +127,74 @@ internal static class BrainDesk
         return new(null, BrainTier.Local, string.Join("; ", notes));
     }
 
+    /// <summary>
+    /// The streaming route for the agent: the same router and privacy routing as <see cref="AskAsync"/>, the reply piece by piece.
+    /// The first candidate that gives a piece wins; a failure before the first piece moves on to the next one. When nothing can stream
+    /// (no candidate, a server that is down, a brain with no streaming) it throws <see cref="NotSupportedException"/> so the agent
+    /// falls back to the one-shot call (which also starts Ollama and reports why a brain was skipped).
+    /// </summary>
+    public static async IAsyncEnumerable<string> StreamAsync(BrainSettings settings, BrainTask task, BrainRequest request, string? foregroundApp,
+        Action<BrainTier>? onTier, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        current = settings;
+        Volatile.Write(ref idleMinutes, settings.BuiltInIdleMinutes);
+        var route = BrainRouter.Route(settings, task, foregroundApp, CloudTokensToday(), Usable);
+        if (route.Candidates.Count == 0) throw new NotSupportedException("no brain to stream from");
+        BrainException? last = null;
+        foreach (var candidate in route.Candidates)
+        {
+            IBrain? brain;
+            try { brain = await CreateForStreamAsync(settings, candidate, ct); }
+            catch (BrainException ex) { last = ex; continue; }
+            catch (LocalBrainServerException ex) { last = new BrainException(BrainFailure.Unreachable, ex.Message); continue; }
+            if (brain is null) continue;
+            var pieces = brain.StreamAsync(request, ct).GetAsyncEnumerator(ct);
+            bool got = false, failed = false;
+            int chars = 0;
+            try
+            {
+                while (true)
+                {
+                    string? piece = null;
+                    try { if (await pieces.MoveNextAsync()) piece = pieces.Current; }
+                    catch (BrainException ex) when (!got) { last = ex; failed = true; }
+                    catch (NotSupportedException) when (!got) { failed = true; }
+                    if (failed || piece is null) break;
+                    if (!got) { got = true; onTier?.Invoke(candidate.Tier); }
+                    chars += piece.Length;
+                    yield return piece;
+                }
+            }
+            finally
+            {
+                await pieces.DisposeAsync();
+                if (got && candidate.Tier == BrainTier.Cloud)
+                    AddCloudTokens((request.Messages.Sum(m => m.Content.Length) + chars) / 4); // a stream reports no usage: an estimate
+                if (got && candidate.Provider == BrainProvider.BuiltIn && BuiltIn.IsValueCreated) BuiltIn.Value.TouchIdle();
+            }
+            if (got) yield break;
+        }
+        if (last is { Failure: not BrainFailure.Unreachable and not BrainFailure.NotConfigured }) throw last;
+        throw new NotSupportedException("no brain could stream");
+    }
+
+    static async Task<IBrain?> CreateForStreamAsync(BrainSettings settings, BrainCandidate candidate, CancellationToken ct)
+    {
+        var timeout = TimeSpan.FromSeconds(settings.TimeoutSeconds);
+        if (candidate.Provider == BrainProvider.BuiltIn)
+        {
+            if (LocalBrainCatalog.Find(settings.BuiltInModel) is not { } model || !LocalBrainServer.IsInstalled(model)) return null;
+            var server = BuiltIn.Value;
+            server.TouchIdle();
+            var ep = await server.EnsureEndpointAsync(model, CancellationToken.None).WaitAsync(ct);
+            return BrainFactory.Create(BrainProvider.BuiltIn, BrainTier.Local, ep.BaseUrl, ep.Model, ep.ApiKey, Http, timeout);
+        }
+        if (BrainCatalog.Resolve(settings, candidate.Provider) is not { } where || string.IsNullOrEmpty(where.BaseUrl)) return null;
+        var key = BrainCatalog.NeedsKey(candidate.Provider) || candidate.Provider == BrainProvider.Custom ? BrainKeyVault.Load(candidate.Provider) : null;
+        var name = where.Model.Length > 0 ? where.Model : await PickModelAsync(candidate.Provider, where.BaseUrl, key, ct);
+        return name is null ? null : BrainFactory.Create(candidate.Provider, candidate.Tier, where.BaseUrl, name, key, Http, timeout);
+    }
+
     static string lastBuiltInNote = "";
 
     static async Task<BrainReply?> AskBuiltInAsync(BrainSettings settings, BrainRequest request, CancellationToken ct)
@@ -159,7 +235,8 @@ internal static class BrainDesk
     /// <summary>
     /// Starts Ollama when it is installed but not running, so choosing Ollama as the local brain just works. Prefers the user's
     /// "ollama app.exe" (the tray app, as if the user started it), else runs "ollama serve" hidden. One start at a time; callers that
-    /// arrive meanwhile wait for the same start. A failed start is not tried again for a minute.
+    /// arrive meanwhile wait for the same start. A failed start is not tried again for a minute. Only the official install folders are
+    /// used (never PATH, where any program could plant an "ollama.exe"), and only a file with a valid Ollama Authenticode signature runs.
     /// </summary>
     static class OllamaStarter
     {
@@ -228,6 +305,7 @@ internal static class BrainDesk
             var app = Path.Combine(dir, "ollama app.exe");
             try
             {
+                if (File.Exists(app) && !Signed(app)) { Console.WriteLine($"  Not starting {app}: it has no valid Ollama signature"); return null; }
                 if (File.Exists(app))
                 {
                     using var p = Process.Start(new ProcessStartInfo(app) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = dir });
@@ -248,18 +326,17 @@ internal static class BrainDesk
 
         static string DefaultDir() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Ollama");
 
+        static bool Signed(string path) => MoonLeap.Platform.Windows.Security.NativeTrust.IsValidlySigned(path, "Ollama");
+
+        /// <summary>ollama.exe in the per-user or the machine-wide install folder, with a valid Ollama signature; never from PATH.</summary>
         static string? FindOllama()
         {
-            var installed = Path.Combine(DefaultDir(), "ollama.exe");
-            if (File.Exists(installed)) return installed;
-            foreach (var folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            foreach (var dir in new[] { DefaultDir(), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Ollama") })
             {
-                try
-                {
-                    var candidate = Path.Combine(folder.Trim('"'), "ollama.exe");
-                    if (Path.IsPathFullyQualified(candidate) && File.Exists(candidate)) return candidate;
-                }
-                catch (ArgumentException) { }
+                var candidate = Path.Combine(dir, "ollama.exe");
+                if (!File.Exists(candidate)) continue;
+                if (Signed(candidate)) return candidate;
+                Console.WriteLine($"  Not starting {candidate}: it has no valid Ollama signature");
             }
             return null;
         }

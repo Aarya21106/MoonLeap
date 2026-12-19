@@ -23,6 +23,7 @@ public partial class MainWindow : Window
             var index = SettingsViewModel.Pages.ToList().FindIndex(p => p.Title.StartsWith(page, StringComparison.OrdinalIgnoreCase));
             if (index >= 0) ViewModel.PageIndex = index;
         }
+        else ChooseStartPage();
         Closed += (_, _) => ViewModel.Dispose();
         SizeChanged += (_, _) => ApplyResponsiveLayout();
         FitToScreen();
@@ -53,8 +54,7 @@ public partial class MainWindow : Window
         NavBrand.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
     }
 
-    private void OnOpenGuideClicked(object sender, RoutedEventArgs e) =>
-        ViewModel.PageIndex = SettingsViewModel.Pages.ToList().FindIndex(p => p.Title == "Command guide");
+    private void OnOpenGuideClicked(object sender, RoutedEventArgs e) => OpenGuide(null);
 
     public SettingsViewModel ViewModel { get; }
 

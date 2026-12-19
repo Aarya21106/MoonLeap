@@ -16,6 +16,8 @@ public sealed class GeneralSettings
     /// <summary>Keep recording this long after the keys come up so the end of the last word is not clipped.</summary>
     public int ReleaseTailMs { get; set; } = 150;
     public ThemeChoice Theme { get; set; } = ThemeChoice.System;
+    /// <summary>Read answers to screen questions aloud with the Windows voice (they are also shown in the notch and the moon's bubble).</summary>
+    public bool SpeakAnswers { get; set; } = true;
 }
 
 public sealed class NotchSettings
@@ -62,6 +64,10 @@ public sealed class SpeechSettings
 
     /// <summary>"auto" picks the most accurate installed model (parakeet-unified, v2, v3, 110m); or a folder name under models/.</summary>
     public string Model { get; set; } = "auto";
+    /// <summary>Language for a Whisper model: "en" (Tamil and Hindi words come out in Latin letters, which commands need) or "auto" (detect; Tamil comes out in Tamil script).</summary>
+    public string WhisperLanguage { get; set; } = "en";
+    /// <summary>Fix misheard command words and app or contact names by how they sound, before a command is understood (never dictation).</summary>
+    public bool RepairTranscripts { get; set; } = true;
     public bool LivePreview { get; set; } = true;
     public bool NameHotwords { get; set; }
     public bool BoostQuietAudio { get; set; }
@@ -134,6 +140,8 @@ public sealed class DictationSettings
     public DictationStyle Style { get; set; } = DictationStyle.Default;
     /// <summary>Drop "um", "uh" and similar.</summary>
     public bool RemoveFillers { get; set; } = true;
+    /// <summary>Changes of mind are fixed: "let's meet at 5, no, 6 pm" types "let's meet at 6 pm".</summary>
+    public bool FixCorrections { get; set; } = true;
     /// <summary>"comma", "full stop", "new line" … become punctuation.</summary>
     public bool SpokenPunctuation { get; set; } = true;
     public List<DictationAppStyle> AppStyles { get; set; } = [];
@@ -182,13 +190,17 @@ public sealed class BrainSettings
 /// <summary>"Hey Moon": an on-device keyword spotter listens for the wake phrase, then MoonLeap listens like Ctrl+Win until you stop.</summary>
 public sealed class WakeWordSettings
 {
-    /// <summary>Off until the user turns it on (the microphone stays open while it is on; nothing leaves the PC).</summary>
+    /// <summary>Off until the user turns it on (the microphone stays open while it is on). The phrase is spotted on this PC; the command after it goes to the selected speech engine (Groq when Cloud speech is on).</summary>
     public bool Enabled { get; set; }
     public string Phrase { get; set; } = "hey moon";
     /// <summary>0.1 (wakes easily, more false wakes) to 0.9 (strict).</summary>
     public double Sensitivity { get; set; } = 0.5;
     /// <summary>Seconds of silence that end the command after the wake phrase.</summary>
     public double EndSilenceSeconds { get; set; } = 1.0;
+    /// <summary>After "Hey Moon", stay awake this many seconds of quiet for follow-ups without the wake phrase. 0 = one command per wake.</summary>
+    public int StayAwakeSeconds { get; set; } = 20;
+    /// <summary>Read conversational replies aloud with the Windows voice (they are always shown on the notch).</summary>
+    public bool SpokenReplies { get; set; } = true;
 }
 
 /// <summary>How MoonLeap acts on the screen: instant commands ("new tab", "scroll down") and the agent for longer tasks.</summary>
@@ -201,9 +213,30 @@ public sealed class AgentSettings
     public ActModeSetting Mode { get; set; } = ActModeSetting.Background;
     public int MaxSteps { get; set; } = 15;
     public int StepTimeoutSeconds { get; set; } = 30;
+    /// <summary>Also ask the brain how risky each mutating agent action is (costs tokens; 2.5 s cap, then the offline heuristic).
+    /// Off by default: the offline heuristic alone decides, with zero tokens.</summary>
+    public bool BrainRiskCheck { get; set; }
 }
 
 public enum ActModeSetting { DryRun, Drive, Background }
+
+/// <summary>Calendar and email briefings. The ICS address and the app password are secrets: DPAPI-encrypted outside this file.</summary>
+public sealed class BriefingSettings
+{
+    public string ImapHost { get; set; } = "imap.gmail.com";
+    public string ImapUser { get; set; } = "";
+    /// <summary>Unread mail from this many days back.</summary>
+    public int MailDays { get; set; } = 2;
+    /// <summary>Off by default: calendar and email text goes only to a local brain (or the template), even when the cloud is allowed.</summary>
+    public bool AllowCloud { get; set; }
+}
+
+/// <summary>Rules the user makes by talking ("whenever I say anime time, open aniwatch.com in Brave"); the rules themselves are in rules.json.</summary>
+public sealed class RulesSettings
+{
+    /// <summary>Two finger snaps start the snap rule. Off by default: the microphone stays open while it is on (nothing is recorded or sent).</summary>
+    public bool SnapToTrigger { get; set; }
+}
 
 public sealed class PrivacySettings
 {
@@ -224,14 +257,22 @@ public sealed class MoonLeapSettings
     public WakeWordSettings WakeWord { get; set; } = new();
     public AgentSettings Agent { get; set; } = new();
     public PrivacySettings Privacy { get; set; } = new();
+    public RulesSettings Rules { get; set; } = new();
+    public BriefingSettings Briefing { get; set; } = new();
 
     /// <summary>Clamps values to the ranges the UI offers, so a hand-edited file cannot break the app.</summary>
     public MoonLeapSettings Normalize()
     {
+        Rules ??= new();
         General ??= new(); Notch ??= new(); Companion ??= new(); Speech ??= new(); Commands ??= new(); Privacy ??= new(); Dictation ??= new(); Brains ??= new(); WakeWord ??= new(); Agent ??= new();
+        Briefing ??= new();
+        Briefing.ImapHost = (Briefing.ImapHost ?? "").Trim();
+        Briefing.ImapUser = (Briefing.ImapUser ?? "").Trim();
+        Briefing.MailDays = Math.Clamp(Briefing.MailDays, 1, 14);
         WakeWord.Phrase = string.IsNullOrWhiteSpace(WakeWord.Phrase) ? "hey moon" : WakeWord.Phrase.Trim().ToLowerInvariant();
         WakeWord.Sensitivity = Math.Clamp(WakeWord.Sensitivity, 0.1, 0.9);
         WakeWord.EndSilenceSeconds = Math.Clamp(WakeWord.EndSilenceSeconds, 0.5, 3.0);
+        WakeWord.StayAwakeSeconds = WakeWord.StayAwakeSeconds <= 0 ? 0 : Math.Clamp(WakeWord.StayAwakeSeconds, 5, 120);
         Agent.MaxSteps = Math.Clamp(Agent.MaxSteps, 1, 50);
         Agent.StepTimeoutSeconds = Math.Clamp(Agent.StepTimeoutSeconds, 5, 120);
         Brains.Providers = (Brains.Providers ?? []).Where(b => b is not null).GroupBy(b => b.Provider).Select(g => g.Last()).ToList();

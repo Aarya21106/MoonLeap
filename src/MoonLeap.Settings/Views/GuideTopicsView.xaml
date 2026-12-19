@@ -1,0 +1,99 @@
+<UserControl x:Class="MoonLeap.Settings.Views.GuideTopicsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:MoonLeap.Settings.Controls">
+    <!-- The guide's sections in plain words. Data context: the GuideViewModel. -->
+    <StackPanel>
+        <!-- Everything, or search results: short cards; "Read more" opens the section. -->
+        <ItemsControl ItemsSource="{Binding Topics}" Focusable="False" Margin="0,18,0,0"
+                      Visibility="{Binding ShowTopicGrid, Converter={StaticResource BoolToVisibility}}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <c:AdaptiveGrid MinColumnWidth="260" MaxColumns="2" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,0">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                                <Hyperlink Click="OnReadMoreClicked" TextDecorations="{x:Null}" Foreground="{DynamicResource Brush.Accent}">
+                                    <Run Text="Read more" FontWeight="SemiBold" />
+                                </Hyperlink>
+                            </TextBlock>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding Glyph}" Style="{StaticResource Text.Icon}" FontSize="15" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,10,0" />
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding Summary}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                <TextBlock Text="{Binding Teaser}" Style="{StaticResource Text.Phrase}" Foreground="{DynamicResource Brush.Accent}" Margin="0,8,0,0"
+                                           Visibility="{Binding HasTeaser, Converter={StaticResource BoolToVisibility}}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- One section in full: the explanation, examples with "Try it", and notes. -->
+        <ItemsControl ItemsSource="{Binding Topics}" Focusable="False" Margin="0,18,0,0"
+                      Visibility="{Binding ShowTopicFull, Converter={StaticResource BoolToVisibility}}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Style="{StaticResource Card}" Padding="22,20">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource IconTile}" Background="{DynamicResource Brush.AccentSoft}">
+                                    <TextBlock Text="{Binding Glyph}" Style="{StaticResource IconTileGlyph}" FontSize="16" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Accent}" />
+                                </Border>
+                                <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="17" />
+                                    <TextBlock Text="{Binding Summary}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </StackPanel>
+                            <TextBlock Text="{Binding Body}" TextWrapping="Wrap" FontSize="13.5" LineHeight="21" Margin="0,16,0,0" MaxWidth="760" HorizontalAlignment="Left" />
+
+                            <StackPanel Visibility="{Binding HasExamples, Converter={StaticResource BoolToVisibility}}" Margin="0,16,0,0">
+                                <TextBlock Text="TRY SAYING" Style="{StaticResource Text.DetailLabel}" Margin="0,0,0,6" />
+                                <ItemsControl ItemsSource="{Binding Examples}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{DynamicResource Brush.Divider}" BorderThickness="0,1,0,0" Padding="0,9">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="5*" MaxWidth="340" />
+                                                        <ColumnDefinition Width="6*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding Say}" Style="{StaticResource Text.Phrase}" FontSize="13" Foreground="{DynamicResource Brush.Accent}"
+                                                               TextWrapping="Wrap" TextTrimming="None" Margin="0,0,14,0" />
+                                                    <TextBlock Grid.Column="1" TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource Brush.TextSecondary}">
+                                                        <Run Text="Try it: " FontWeight="SemiBold" /><Run Text="{Binding TryIt, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding HasNotes, Converter={StaticResource BoolToVisibility}}" Margin="0,14,0,0">
+                                <TextBlock Text="GOOD TO KNOW" Style="{StaticResource Text.DetailLabel}" Margin="0,0,0,6" />
+                                <ItemsControl ItemsSource="{Binding Notes}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,3">
+                                                <TextBlock DockPanel.Dock="Left" Text="•" Margin="2,0,10,0" Foreground="{DynamicResource Brush.TextMuted}" />
+                                                <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="13" LineHeight="19" />
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </StackPanel>
+</UserControl>

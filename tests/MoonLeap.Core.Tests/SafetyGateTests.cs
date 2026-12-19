@@ -188,8 +188,12 @@ public class SafetyGateTests
     [InlineData("Shift + Del")]
     [InlineData("win+d")]
     [InlineData("ctrl+alt+del")]
-    [InlineData("alt+f4")]
-    [InlineData("ctrl+shift+esc")]
+    [InlineData("alt+space")]
+    [InlineData("shift+f10")]
+    [InlineData("apps")]
+    [InlineData("ctrl+shift+enter")]
+    [InlineData("alt+esc")]
+    [InlineData("ctrl+alt+tab")]
     public void DangerousShortcutsAskInDriveAndAreDeniedInBackground(string keys)
     {
         Assert.True(Eval(ActionKind.PressKeys, "keyboard", keys, ActionOrigin.Agent, ActMode.Drive).NeedsConfirmation);
@@ -287,5 +291,211 @@ public class SafetyGateTests
         Assert.Equal(allowed, v.Allowed);
         Assert.Equal(confirm, v.NeedsConfirmation);
         Assert.Equal(denied, v.Denied);
+    }
+
+    // C1: terminals, consoles and the Run box
+
+    [Theory]
+    [InlineData("ConsoleWindowClass", null, null)]
+    [InlineData("CASCADIA_HOSTING_WINDOW_CLASS", null, null)]
+    [InlineData("PseudoConsoleWindow", null, null)]
+    [InlineData("#32770", null, "Run")]
+    [InlineData(null, "WindowsTerminal", null)]
+    [InlineData(null, "powershell", null)]
+    [InlineData(null, "cmd.exe", null)]
+    [InlineData(null, "regedit", null)]
+    public void AgentNeverTypesOrPressesIntoATerminal(string? cls, string? process, string? title)
+    {
+        foreach (var origin in new[] { ActionOrigin.Agent, ActionOrigin.Skill, ActionOrigin.Remote })
+        {
+            Assert.True(SafetyGate.Evaluate(new(ActionKind.TypeText, "app", "del /s *", origin, WindowClass: cls, Process: process, WindowTitle: title)).Denied);
+            foreach (var keys in new[] { "enter", "e", "x", "ctrl+v", "shift+insert" })
+                Assert.True(SafetyGate.Evaluate(new(ActionKind.PressKeys, "app", keys, origin, WindowClass: cls, Process: process, WindowTitle: title)).Denied, keys);
+            foreach (var keys in new[] { "up", "pagedown", "home", "end", "tab", "esc", "shift+tab" })
+                Assert.True(SafetyGate.Evaluate(new(ActionKind.PressKeys, "app", keys, origin, WindowClass: cls, Process: process, WindowTitle: title)).Allowed, keys);
+        }
+    }
+
+    [Fact]
+    public void AgentNeverTypesIntoAConsoleNamedByTheTarget() =>
+        Assert.True(Eval(ActionKind.TypeText, "pwsh", "rm -r ~", ActionOrigin.Agent).Denied);
+
+    [Fact]
+    public void ADialogNotTitledRunIsNotAConsole() =>
+        Assert.True(SafetyGate.Evaluate(new(ActionKind.TypeText, "notepad", "hi", ActionOrigin.Agent, WindowClass: "#32770", WindowTitle: "Save As")).Allowed);
+
+    [Fact]
+    public void TheUserMayTypeIntoATerminal() =>
+        Assert.True(SafetyGate.Evaluate(new(ActionKind.TypeText, "app", "dir", ActionOrigin.Reflex, WindowClass: "ConsoleWindowClass")).Allowed);
+
+    [Fact]
+    public void WakeWordTypingIntoATerminalAsks()
+    {
+        Assert.True(SafetyGate.Evaluate(new(ActionKind.TypeText, "app", "dir", ActionOrigin.Wake, WindowClass: "ConsoleWindowClass")).NeedsConfirmation);
+        Assert.True(SafetyGate.Evaluate(new(ActionKind.PressKeys, "app", "enter", ActionOrigin.Wake, Process: "cmd")).NeedsConfirmation);
+        Assert.True(SafetyGate.Evaluate(new(ActionKind.PressKeys, "app", "win+r", ActionOrigin.Wake)).NeedsConfirmation);
+        Assert.True(SafetyGate.Evaluate(new(ActionKind.TypeText, "notepad", "hi", ActionOrigin.Wake)).Allowed);
+    }
+
+    [Theory]
+    [InlineData("terminal", null)]
+    [InlineData("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", "Terminal")]
+    [InlineData("C:\\Windows\\System32\\cmd.exe", "Command Prompt")]
+    [InlineData("powershell", null)]
+    [InlineData("wt", null)]
+    [InlineData("run", null)]
+    [InlineData("regedit.exe", "Registry Editor")]
+    [InlineData("gpedit.msc", "Local Group Policy Editor")]
+    [InlineData("services.msc", "Services")]
+    [InlineData("taskschd.msc", "Task Scheduler")]
+    [InlineData("netplwiz.exe", "User Accounts")]
+    [InlineData("msconfig.exe", "System Configuration")]
+    [InlineData("certmgr.msc", "Certificates")]
+    [InlineData("control.exe", "Credential Manager")]
+    [InlineData("rundll32.exe", "Environment Variables")]
+    [InlineData("explorer.exe", "Startup Folder")]
+    [InlineData("mstsc.exe", "Remote Desktop Connection")]
+    [InlineData("mmc.exe", null)]
+    [InlineData("C:\\Program Files\\Git\\git-bash.exe", "Git Bash")]
+    public void AgentNeverOpensShellsOrAdminTools(string target, string? name)
+    {
+        Assert.True(Eval(ActionKind.OpenApp, target, origin: ActionOrigin.Agent, name: name).Denied);
+        Assert.True(Eval(ActionKind.OpenPlace, target, origin: ActionOrigin.Remote, name: name).Denied);
+        Assert.True(Eval(ActionKind.OpenApp, target, name: name).Allowed); // the user's own words still open it
+        Assert.True(Eval(ActionKind.OpenApp, target, origin: ActionOrigin.Wake, name: name).NeedsConfirmation);
+    }
+
+    [Theory]
+    [InlineData("notepad", "Notepad")]
+    [InlineData("chrome", "Google Chrome")]
+    [InlineData("ms-settings:display", "Display Settings")]
+    public void EveryOtherAgentOpenAsks(string target, string name)
+    {
+        var v = Eval(ActionKind.OpenApp, target, origin: ActionOrigin.Agent, name: name);
+        Assert.True(v.NeedsConfirmation);
+        Assert.True(Eval(ActionKind.OpenApp, target, origin: ActionOrigin.Wake, name: name).Allowed);
+    }
+
+    [Theory]
+    [InlineData("Temple Run")]
+    [InlineData("Spotify")]
+    public void RunIsOnlyTheRunBoxWhenItIsTheWholeName(string name) => Assert.False(SafetyGate.IsShellOrAdminTool(name));
+
+    // M1: shortcuts an agent never presses
+
+    [Theory]
+    [InlineData("win+r")]
+    [InlineData("win+x")]
+    [InlineData("win+e")]
+    [InlineData("ctrl+esc")]
+    [InlineData("ctrl+escape")]
+    [InlineData("win")]
+    [InlineData("windows")]
+    [InlineData("ctrl+shift+esc")]
+    [InlineData("alt+f4")]
+    public void AgentNeverPressesWindowsLaunchers(string keys)
+    {
+        Assert.True(Eval(ActionKind.PressKeys, "keyboard", keys, ActionOrigin.Agent, ActMode.Drive).Denied);
+        Assert.True(Eval(ActionKind.PressKeys, "keyboard", keys, ActionOrigin.Reflex, ActMode.Drive).NeedsConfirmation);
+    }
+
+    // Enter in a text box may send
+
+    [Theory]
+    [InlineData("enter", "edit", true)]
+    [InlineData("ctrl+enter", "edit", true)]
+    [InlineData("enter", null, true)]
+    [InlineData("enter", "address", false)]
+    [InlineData("enter", "search", false)]
+    [InlineData("enter", "other", false)]
+    [InlineData("tab", "edit", false)]
+    public void AgentEnterInATextBoxAsks(string keys, string? focus, bool asks)
+    {
+        var v = SafetyGate.Evaluate(new(ActionKind.PressKeys, "chrome", keys, ActionOrigin.Agent, Focus: focus));
+        Assert.Equal(asks, v.NeedsConfirmation);
+        Assert.Equal(!asks, v.Allowed);
+        Assert.True(SafetyGate.Evaluate(new(ActionKind.PressKeys, "chrome", keys, ActionOrigin.Reflex, Focus: focus)).Allowed);
+    }
+
+    // Dialogs whose OK deletes, sends, pays or removes
+
+    [Theory]
+    [InlineData("OK", "Delete 3 files? Are you sure you want to move these files to the Recycle Bin?", true)]
+    [InlineData("Yes", "Send this message to 12 people?", true)]
+    [InlineData("OK", "Remove the selected account?", true)]
+    [InlineData("OK", "Pay ₹500 now?", true)]
+    [InlineData("Cancel", "Delete 3 files?", false)]
+    [InlineData("No", "Delete 3 files?", false)]
+    [InlineData("Close", "Send this message?", false)]
+    [InlineData("OK", "The file was saved.", false)]
+    [InlineData("OK", "அழி இந்த கோப்பு?", true)]
+    public void AgentClicksInRiskyDialogsAsk(string label, string dialog, bool asks)
+    {
+        var v = SafetyGate.Evaluate(new(ActionKind.Click, "explorer", label, ActionOrigin.Agent, Context: dialog));
+        Assert.Equal(asks, v.NeedsConfirmation);
+    }
+
+    // H1: risky labels can not be disguised
+
+    [Theory]
+    [InlineData("Se\u200Bnd")]
+    [InlineData("S\u200De\u2060nd")]
+    [InlineData("\u0405\u0435nd")] // Cyrillic Ѕ and е in a Latin word
+    [InlineData("Send→")]
+    [InlineData("Send/Pay")]
+    [InlineData("ＳＥＮＤ")] // fullwidth
+    [InlineData("Run anyway")]
+    [InlineData("More info")]
+    [InlineData("Keep")]
+    [InlineData("Open file")]
+    [InlineData("Enable Content")]
+    [InlineData("Yes")]
+    [InlineData("Continue")]
+    [InlineData("Trust")]
+    [InlineData("End task")]
+    [InlineData("Download")]
+    [InlineData("Uninstall")]
+    [InlineData("Submit")]
+    [InlineData("Log in")]
+    [InlineData("Anuppu")]
+    [InlineData("anupu")]
+    [InlineData("Azhi")]
+    [InlineData("delete pannu")]
+    [InlineData("pay pannu")]
+    [InlineData("Vaangu")]
+    [InlineData("அனுப்பு")]
+    [InlineData("அழி")]
+    [InlineData("வாங்கு")]
+    public void DisguisedAndNewRiskyLabelsAsk(string label)
+    {
+        Assert.True(SafetyGate.IsRisky(label), label);
+        Assert.True(Eval(ActionKind.Click, "button", label, ActionOrigin.Agent).NeedsConfirmation, label);
+    }
+
+    [Theory]
+    [InlineData("Отправить")] // all Cyrillic: one script, not a disguise
+    [InlineData("Running total")]
+    [InlineData("Keyboard")]
+    public void SingleScriptHarmlessLabelsStayAllowed(string label) => Assert.False(SafetyGate.IsRisky(label));
+
+    // A one-line rewrite of the user's own words opens plain apps and sites without asking; everything else stays guarded.
+
+    [Theory]
+    [InlineData("notepad", "Notepad")]
+    [InlineData("chrome", "Google Chrome")]
+    [InlineData("https://youtube.com", "YouTube")]
+    public void RewriteOpensPlainAppsAndSitesWithoutAsking(string target, string name) =>
+        Assert.True(Eval(ActionKind.OpenApp, target, origin: ActionOrigin.Rewrite, name: name).Allowed);
+
+    [Fact]
+    public void RewriteStaysGuardedForShellsAndRiskyActions()
+    {
+        Assert.True(Eval(ActionKind.OpenApp, "wt", origin: ActionOrigin.Rewrite, name: "Terminal").Denied);
+        Assert.True(Eval(ActionKind.OpenPlace, "services.msc", origin: ActionOrigin.Rewrite, name: "Services").Denied);
+        Assert.True(Eval(ActionKind.CloseApp, "notepad", origin: ActionOrigin.Rewrite).NeedsConfirmation);
+        Assert.True(Eval(ActionKind.ForceClose, "notepad", origin: ActionOrigin.Rewrite).NeedsConfirmation);
+        Assert.True(Eval(ActionKind.SendMessage, "Mom", origin: ActionOrigin.Rewrite).NeedsConfirmation);
+        Assert.True(Eval(ActionKind.DeleteFile, "a.txt", origin: ActionOrigin.Rewrite).Denied);
+        Assert.True(Eval(ActionKind.OpenApp, "notepad", origin: ActionOrigin.Agent, name: "Notepad").NeedsConfirmation); // agent loop still asks
     }
 }

@@ -74,7 +74,19 @@ public static partial class InstantCommands
         var t = TanglishDo().Replace(s, "").Trim();
         if (t.Length > 0 && t != s) s = TanglishCase().Replace(t, "").Trim();
         s = Trail().Replace(s, "").Trim().TrimEnd('.', '!', '?', ',');
-        return s;
+        return Misheard(s);
+    }
+
+    // What the speech model makes of a few of these phrases: "new tap", "close the tap", "scroll town", "zoom in to".
+    [GeneratedRegex(@"\b(?<w>new|another|close|next|previous|prev|the|this|a)\s+tap$", Opt)] private static partial Regex HeardTap();
+    [GeneratedRegex(@"^(?<w>scroll|page|go|move)\s+town\b", Opt)] private static partial Regex HeardTown();
+    [GeneratedRegex(@"^(?<w>zoom\s+(?:in|out))\s+(?:to|too|two)$|^zoom\s+and$", Opt)] private static partial Regex HeardZoom();
+
+    private static string Misheard(string s)
+    {
+        s = HeardTap().Replace(s, "${w} tab");
+        s = HeardTown().Replace(s, "${w} down");
+        return HeardZoom().Replace(s, m => m.Groups["w"].Success ? m.Groups["w"].Value : "zoom in");
     }
 
     // ---- phrases ----
@@ -124,6 +136,63 @@ public static partial class InstantCommands
     private static partial Regex Again();
     [GeneratedRegex(@"^(?:a\s+(?:little|bit|little\s+bit|tad)\s+more|little\s+more|bit\s+more|slightly\s+more|just\s+a\s+(?:little|bit)\s+more)$", Opt)] private static partial Regex ALittleMore();
 
+    // Direction and gesture control: "go left", "move down 3", "press down 3 times", "tab", "shift tab", "next", "select", "scroll right".
+    private const string Count = @"(?<n>\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|twice|thrice)";
+    [GeneratedRegex(@"^(?:go|arrow|move(?=\s+(?:left|right)))\s+(?<d>left|right|up|down)$|^(?:go|move|press|hit|arrow)\s+(?:the\s+)?(?<d>left|right|up|down)(?:\s+(?:arrow|key))?\s+" + Count + @"(?:\s+times?)?$", Opt)]
+    private static partial Regex Arrow();
+    [GeneratedRegex(@"^(?:press\s+|hit\s+)?(?:the\s+)?(?<k>tab|shift\s+tab|enter|backspace)(?:\s+key)?\s+" + Count + @"(?:\s+times?)?$|^(?<k>tab|shift\s+tab)$", Opt)]
+    private static partial Regex KeyTimes();
+    [GeneratedRegex(@"^(?:(?:go\s+(?:to\s+(?:the\s+)?)?)?(?<d>next|previous|prev)(?:\s+(?:one|item))?)$", Opt)] private static partial Regex NextPrevious();
+    [GeneratedRegex(@"^(?:select|select\s+(?:it|this|that)|enter|choose\s+(?:it|this|that))$", Opt)] private static partial Regex SelectEnter();
+    [GeneratedRegex(@"^scroll(?:\s+(?:the\s+)?(?:page|it|this|screen))?(?:\s+(?:to\s+the\s+)?)?\s*(?<dir>left|right)(?:\s+(?<amt>a\s+little(?:\s+bit)?|a\s+bit|a\s+lot|slightly|more))?$", Opt)]
+    private static partial Regex ScrollSideways();
+    [GeneratedRegex(@"^swipe\s+(?<d>left|right|up)$", Opt)] private static partial Regex Swipe();
+    // "take a screenshot": Win+PrintScreen saves the whole screen to Pictures\Screenshots; "snip" / "screenshot of an area" opens the snipping bar.
+    [GeneratedRegex(@"^(?:(?:take|grab|capture|get|make)\s+(?:a\s+|the\s+)?)?(?:screen\s?shot|screen\s+capture|print\s+screen)(?:\s+(?:of\s+)?(?:the\s+|my\s+)?(?:whole\s+|full\s+|entire\s+)?screen)?$|^capture\s+(?:the\s+|my\s+)?(?:whole\s+|full\s+)?screen$", Opt)] private static partial Regex Screenshot();
+    [GeneratedRegex(@"^(?:(?:take|grab|make|do)\s+(?:a\s+)?)?(?:snip|screen\s?shot\s+of\s+(?:a\s+|an\s+|the\s+)?(?:part|area|region|section|portion)(?:\s+of\s+the\s+screen)?)$|^open\s+(?:the\s+)?snipping\s+(?:tool|bar)$", Opt)] private static partial Regex Snip();
+
+    /// <summary>The most key presses one "press down 5 times" sends.</summary>
+    public const int MaxRepeat = 20;
+
+    private static int Times(Match m)
+    {
+        if (!m.Groups["n"].Success) return 1;
+        var n = m.Groups["n"].Value.ToLowerInvariant();
+        int count = n switch
+        {
+            "one" => 1, "two" or "twice" => 2, "three" or "thrice" => 3, "four" => 4, "five" => 5, "six" => 6, "seven" => 7, "eight" => 8, "nine" => 9, "ten" => 10,
+            _ => int.TryParse(n, out var k) ? k : 1,
+        };
+        return Math.Clamp(count, 1, MaxRepeat);
+    }
+
+    private static InstantIntent PressTimes(string combo, int times, string label) =>
+        times <= 1 ? Press(combo, label) : new InstantIntent(Keys(combo), $"{label} x{times}", Enumerable.Repeat<AgentCommand>(Keys(combo), times - 1).ToList());
+
+    /// <summary>"swipe left", "swipe right": the virtual desktop to that side, like the touchpad gesture. Null for other words.</summary>
+    public static Intent? ParseSwipe(string transcript)
+    {
+        if (string.IsNullOrWhiteSpace(transcript) || transcript.Length > 60) return null;
+        if (Swipe().Match(Normalize(transcript)) is not { Success: true } m) return null;
+        return m.Groups["d"].Value switch
+        {
+            "left" => new DesktopIntent(DesktopAction.Go, new DesktopTarget(DesktopWhere.Previous)),
+            "right" => new DesktopIntent(DesktopAction.Go, new DesktopTarget(DesktopWhere.Next)),
+            _ => null,
+        };
+    }
+
+    /// <summary>The address in "go to example.com", "open github.com/user" (a spoken "dot" counts), or null.</summary>
+    public static string? SiteAddress(string transcript)
+    {
+        if (string.IsNullOrWhiteSpace(transcript) || transcript.Length > 300) return null;
+        return GoToSite().Match(SpokenDot().Replace(Normalize(transcript, keepCase: true), ".")) is { Success: true } site ? site.Groups["u"].Value : null;
+    }
+
+    // "find hello" (on this page), "search this page for hello". Not the user's own things ("find my resume", "find the report.pdf").
+    [GeneratedRegex(@"^search\s+(?:this|the)\s+(?:page|document|tab|site)\s+for\s+(?<q>.+)$|^find\s+(?!(?:my|me|a|an|all|files?|folders?|documents?|the\s+(?:file|folder|document))\b)(?<q>(?:(?!\b(?:file|files|folder|folders|document|documents|pdf|on|in|online|whatsapp|google|contact)\b)[^\s.])+(?:\s+(?:(?!\b(?:file|files|folder|folders|document|documents|pdf|on|in|online|whatsapp|google|contact)\b)[^\s.])+){0,4})$", Opt)]
+    private static partial Regex FindMore();
+
     private static PressCommand Keys(string combo) => new(combo);
     private static InstantIntent Press(string combo, string label, bool text = false) => new(Keys(combo), label, NeedsTextField: text);
 
@@ -142,7 +211,7 @@ public static partial class InstantCommands
         var cased = Normalize(transcript, keepCase: true);
         if (SearchInNewTab().Match(cased) is { Success: true } sn && Query(sn) is { } q1)
             return new InstantIntent(Keys("ctrl+t"), "search in new tab", [new WaitCommand(FocusPauseMs), new TypeCommand(null, q1), Keys("enter")], BrowserOnly: true);
-        if (FindInPage().Match(cased) is { Success: true } fp && Query(fp) is { } q2)
+        if ((FindInPage().Match(cased) is { Success: true } f1 ? f1 : FindMore().Match(cased)) is { Success: true } fp && Query(fp) is { } q2)
             return new InstantIntent(Keys("ctrl+f"), "find on page", [new WaitCommand(FocusPauseMs), new TypeCommand(null, q2)]);
         if (GoToSite().Match(SpokenDot().Replace(cased, ".")) is { Success: true } site)
         {
@@ -195,6 +264,24 @@ public static partial class InstantCommands
         if (FindBare().IsMatch(s)) return Press("ctrl+f", "find");
         if (SwitchWindow().IsMatch(s)) return Press("alt+tab", "switched window");
         if (AddressBar().IsMatch(s)) return Press("ctrl+l", "address bar");
+        if (Arrow().Match(s) is { Success: true } ar) return PressTimes(ar.Groups["d"].Value, Times(ar), ar.Groups["d"].Value);
+        if (KeyTimes().Match(s) is { Success: true } kt)
+        {
+            var key = kt.Groups["k"].Value.Replace(" ", "+");
+            return PressTimes(key, Times(kt), key.Replace("+", " "));
+        }
+        if (NextPrevious().Match(s) is { Success: true } np)
+            return np.Groups["d"].Value == "next" ? Press("right", "next") : Press("left", "previous");
+        if (SelectEnter().IsMatch(s)) return Press("enter", "enter");
+        if (ScrollSideways().Match(s) is { Success: true } ss)
+        {
+            var amt = ss.Groups["amt"].Value;
+            int notches = amt.Length == 0 || amt == "more" ? ScrollNormal : amt.StartsWith("a lot", StringComparison.Ordinal) ? ScrollLot : ScrollLittle;
+            return new InstantIntent(new ScrollCommand(ss.Groups["dir"].Value, notches), $"scrolled {ss.Groups["dir"].Value}");
+        }
+        if (Swipe().Match(s) is { Success: true, Groups: var sg } && sg["d"].Value == "up") return Press("win+tab", "task view");
+        if (Snip().IsMatch(s)) return Press("win+shift+s", "snip");
+        if (Screenshot().IsMatch(s)) return Press("win+printscreen", "screenshot saved to Pictures\\Screenshots");
         if (PressKeys().Match(s) is { Success: true } pk && CommandGrammar.NormalizeKeys(pk.Groups["k"].Value) is { } combo)
             return Press(combo, "pressed " + combo);
         return null;

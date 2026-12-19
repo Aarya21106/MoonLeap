@@ -8,7 +8,7 @@ public enum InterpretationKind { Execute, Confirm, NotFound, NotUnderstood }
 /// <param name="Then">A window change to make after opening ("open Chrome full screen").</param>
 public sealed record Interpretation(InterpretationKind Kind, CommandVerb Verb, IReadOnlyList<AppEntry> Apps, string Message, CommandVerb? Then = null);
 
-public static class CommandInterpreter
+public static partial class CommandInterpreter
 {
     public const double ExecuteThreshold = 0.90;
     public const double ConfirmThreshold = 0.62;
@@ -27,6 +27,12 @@ public static class CommandInterpreter
     public const double HabitualLead = 0.15;
     private const double RequiredLead = 0.04; // best must beat the runner-up by this much to run without asking
 
+    private static bool IsPlainNameOfAll(AppEntry plain, IEnumerable<AppEntry> others)
+    {
+        var name = TextNormalizer.Normalize(plain.DisplayName);
+        return name.Length >= 3 && others.All(o => TextNormalizer.Normalize(o.DisplayName) is var n && n.Length > name.Length && n.StartsWith(name + " ", StringComparison.Ordinal));
+    }
+
     private static string Shorten(string text) => text.Length <= 80 ? text : text[..77] + "...";
 
     /// <param name="installed">Apps that can be opened.</param>
@@ -36,8 +42,13 @@ public static class CommandInterpreter
     public static Interpretation Interpret(string transcript, IReadOnlyList<AppEntry> installed, Func<IReadOnlyList<AppEntry>> running,
         Func<AppEntry, double>? prior = null, IReadOnlyList<AppEntry>? tools = null)
     {
+        if (SpokenCommand.Clean(transcript) is not { } said) return new(InterpretationKind.NotUnderstood, CommandVerb.Open, [], "Cancelled.");
+        transcript = said;
         var cmd = CommandParser.Parse(transcript);
-        if (cmd is null) return Guess(transcript, installed, running, prior, tools);
+        if (cmd is null)
+            return Talk.IsTalk(transcript)
+                ? new(InterpretationKind.NotUnderstood, CommandVerb.Open, [], $"That sounded like talk, not a command: \"{Shorten(transcript.Trim())}\"")
+                : Guess(transcript, installed, running, prior, tools);
         if (AliasPolicy.IsVague(cmd.Target))
             return new(InterpretationKind.NotUnderstood, cmd.Verb, [], $"Which one? Say the name of the app (heard \"{Shorten(transcript.Trim())}\").");
         return Interpret(cmd, installed, running, prior, tools);
@@ -46,7 +57,81 @@ public static class CommandInterpreter
     /// <summary>For commands that were not spoken as one sentence, such as the app in "move Chrome to desktop 2".</summary>
     public static Interpretation Interpret(ParsedCommand cmd, IReadOnlyList<AppEntry> installed, Func<IReadOnlyList<AppEntry>> running,
         Func<AppEntry, double>? prior = null, IReadOnlyList<AppEntry>? tools = null) =>
-        Resolve(cmd, installed, running, prior, tools).Result with { Then = cmd.Then };
+        IsGeneric(cmd)
+            ? OpenKind(cmd, installed, running, prior, tools) ?? new(InterpretationKind.NotUnderstood, cmd.Verb, [], $"Which app? \"{cmd.Target}\" is not the name of one.")
+            : ResolveHeard(cmd, installed, running, prior, tools).Result with { Then = cmd.Then };
+
+    /// <summary>
+    /// Words that name no app: "lock the computer" must never become "close Computer Management", nor "close music" a fuzzy match.
+    /// Window verbs on "it" or "this" are left alone (they mean the window in front).
+    /// </summary>
+    private static readonly HashSet<string> GenericWords = new(StringComparer.Ordinal)
+    {
+        "computer", "pc", "laptop", "system", "machine", "device", "music", "volume", "sound", "audio", "song", "songs", "it", "this", "that",
+        "everything", "something", "anything", "thing", "stuff", "them", "all",
+    };
+
+    /// <summary>"open my music app" (read as "open music"): the usual music app that is installed, or null.</summary>
+    private static Interpretation? OpenKind(ParsedCommand cmd, IReadOnlyList<AppEntry> installed, Func<IReadOnlyList<AppEntry>> running,
+        Func<AppEntry, double>? prior, IReadOnlyList<AppEntry>? tools)
+    {
+        if (cmd.Verb != CommandVerb.Open || !AppsOfKind.TryGetValue(CommandParser.CleanName(cmd.Target), out var apps)) return null;
+        foreach (var app in apps)
+            if (Resolve(cmd with { Target = app }, installed, running, prior, tools).Result is { Kind: InterpretationKind.Execute } r) return r;
+        return null;
+    }
+
+    private static bool IsGeneric(ParsedCommand cmd) =>
+        !ParsedCommand.IsWindowVerb(cmd.Verb) && GenericWords.Contains(CommandParser.CleanName(cmd.Target));
+
+    /// <summary>
+    /// App names the speech model often gets wrong in a command ("open notebook", "open chrom", "open crome"): when the name as heard
+    /// does not run by itself, the usual app is tried, and used only if it would run without asking. A real "Notebook" app still wins,
+    /// because then the name as heard already runs.
+    /// </summary>
+    private static readonly Dictionary<string, string> HeardNames = new(StringComparer.Ordinal)
+    {
+        ["notebook"] = "notepad", ["note book"] = "notepad", ["no pad"] = "notepad", ["not pad"] = "notepad",
+        ["chrom"] = "chrome", ["crome"] = "chrome", ["krome"] = "chrome", ["chrom browser"] = "chrome", ["groan"] = "chrome",
+        ["calculate her"] = "calculator", ["calculate"] = "calculator", ["calculated"] = "calculator",
+        ["spot ify"] = "spotify", ["spotty"] = "spotify", ["you tube"] = "youtube", ["what sapp"] = "whatsapp",
+        ["file explore"] = "file explorer", ["vs cold"] = "vs code", ["vias code"] = "vs code",
+    };
+
+    private static (Interpretation Result, double Score) ResolveHeard(ParsedCommand cmd, IReadOnlyList<AppEntry> installed, Func<IReadOnlyList<AppEntry>> running,
+        Func<AppEntry, double>? prior, IReadOnlyList<AppEntry>? tools)
+    {
+        var first = Resolve(cmd, installed, running, prior, tools);
+        if (first.Result.Kind == InterpretationKind.Execute) return first;
+        var name = CommandParser.CleanName(cmd.Target);
+        if (HeardNames.TryGetValue(name, out var usual))
+        {
+            var second = Resolve(cmd with { Target = usual }, installed, running, prior, tools);
+            if (second.Result.Kind == InterpretationKind.Execute) return second;
+        }
+        // "open my music app", "open the thing I use for music": the usual app of that kind that is installed.
+        if (cmd.Verb == CommandVerb.Open && KindOfApp().Match(name) is { Success: true } k && AppsOfKind.TryGetValue(k.Groups["k"].Value.Split(' ')[0], out var usualApps))
+            foreach (var app in usualApps)
+            {
+                var guess = Resolve(cmd with { Target = app }, installed, running, prior, tools);
+                if (guess.Result.Kind == InterpretationKind.Execute) return guess;
+            }
+        return first;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(?:(?:the|my|a|some)\s+)?(?:(?:thing|app|application|program|something|one)\s+(?:(?:that\s+)?i\s+use\s+|you\s+use\s+)?(?:for|to)\s+(?:play(?:ing)?\s+|listen(?:ing)?\s+to\s+)?(?:the\s+)?(?<k>music|songs|browsing|the\s+internet|internet|web|notes|writing\s+notes|email|mail|maths|math|calculations?)|(?<k>music|browser|web|notes|email|mail)\s+(?:app|player|application|program))$")]
+    private static partial System.Text.RegularExpressions.Regex KindOfApp();
+
+    private static readonly Dictionary<string, string[]> AppsOfKind = new(StringComparer.Ordinal)
+    {
+        ["music"] = ["spotify", "apple music", "youtube music", "media player", "groove music"],
+        ["songs"] = ["spotify", "apple music", "youtube music", "media player"],
+        ["browsing"] = ["google chrome", "microsoft edge", "firefox"], ["browser"] = ["google chrome", "microsoft edge", "firefox"],
+        ["the"] = ["google chrome", "microsoft edge", "firefox"], ["internet"] = ["google chrome", "microsoft edge", "firefox"], ["web"] = ["google chrome", "microsoft edge", "firefox"],
+        ["notes"] = ["notepad", "onenote", "sticky notes"], ["writing"] = ["notepad", "onenote"],
+        ["email"] = ["outlook", "mail"], ["mail"] = ["outlook", "mail"],
+        ["math"] = ["calculator"], ["maths"] = ["calculator"], ["calculation"] = ["calculator"], ["calculations"] = ["calculator"],
+    };
 
     /// <summary>
     /// The first word was not a command verb. Try the rest as open, close and quit; a guess counts only if it would run without asking,
@@ -160,6 +245,9 @@ public static class CommandInterpreter
             return (new Interpretation(InterpretationKind.Execute, cmd.Verb, [best.App], $"{cmd.Verb} {best.App.DisplayName}"), best.Score);
 
         var candidates = ranked.Where(m => m.Score >= confirmAt && m.Score >= best.Score - 0.10).Take(3).Select(m => m.App).ToList();
+        // "Calculator or Calculator Tools 9.0?": when the best is the plain name the others only add words to, it is the one meant.
+        if (best.Score >= executeAt - 0.08 && candidates.Count > 1 && candidates[0] == best.App && IsPlainNameOfAll(best.App, candidates.Skip(1)))
+            return (new Interpretation(InterpretationKind.Execute, cmd.Verb, [best.App], $"{cmd.Verb} {best.App.DisplayName}"), best.Score);
         return (new Interpretation(InterpretationKind.Confirm, cmd.Verb, candidates,
             $"Did you mean {string.Join(" or ", candidates.Select(c => c.DisplayName))}?"), best.Score);
     }

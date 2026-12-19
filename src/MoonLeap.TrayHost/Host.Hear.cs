@@ -6,6 +6,7 @@ using MoonLeap.Core.Input;
 using MoonLeap.Core.Models;
 using MoonLeap.Core.Nlu;
 using MoonLeap.Core.Settings;
+using MoonLeap.Core.Speech;
 using MoonLeap.Core.Ui;
 using MoonLeap.Platform.Windows.Apps;
 using MoonLeap.Platform.Windows.Audio;
@@ -125,7 +126,7 @@ internal sealed partial class MoonLeapHost
     /// <summary>One finished recording: turn it into text, then give it to whoever is waiting for it (dictation, a question) or queue it as a command.</summary>
     async Task HearAsync(Utterance heard)
     {
-        if (heard.Spoken < 4000)
+        if (heard.Spoken < 4000 && heard.Tag is not WakeTag)
         {
             Console.WriteLine("  (too short, ignored)");
             var key = heard.Tag is DictationTarget ? "Right Alt" : "Ctrl+Win";
@@ -175,6 +176,8 @@ internal sealed partial class MoonLeapHost
         }
         if (!blank) notch.Show(NotchKind.Thinking, "Understanding", NotchPolicy.TailForDisplay(text, 40));
         if (HandledAsDictation(text) || HandledAsAnswer(text)) return;
+        // Inside a "Hey Moon" conversation: goodbyes, small talk and questions are answered here by voice (Host.Converse.cs).
+        if (heard.Tag is ConverseTag && await ConverseTurnAsync(text)) return;
         if (blank) { NothingHeard(heard); return; }
 
         // "Yes" with no question open is not a command. If a command is still working it may be about to ask one, but a yes
@@ -189,7 +192,28 @@ internal sealed partial class MoonLeapHost
             notch.Show(NotchKind.Warning, working ? "No question yet" : "Nothing to answer", working ? "Answer once it is asked" : $"Heard “{NotchPolicy.TailForDisplay(text, 24)}”");
             return;
         }
-        EnqueueCommand(text);
+        text = RepairCommandTranscript(text);
+        EnqueueCommand(text, wake: heard.Tag is WakeTag);
+    }
+
+    // Misheard command words and names, fixed by sound against the apps and contacts on this PC ("open no pad" is "open Notepad").
+    // Only on the command path: dictation, answers and chat text never get here. The corpus keeps the raw transcript.
+    string RepairCommandTranscript(string text)
+    {
+        if (!Cfg().Speech.RepairTranscripts || IsRuleText(text)) return text; // rule phrases stay as said (Host.Rules.cs)
+        try
+        {
+            var vocabulary = new TranscriptVocabulary(catalog.Apps.Select(a => a.DisplayName), LoadContacts().Select(c => c.DisplayName));
+            var repaired = TranscriptRepair.Repair(text, vocabulary);
+            if (!repaired.Changed) return text;
+            Console.WriteLine($"  heard as \"{repaired.Text}\" ({repaired.Reason})");
+            return repaired.Text;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"  (transcript repair skipped: {ex.Message})");
+            return text;
+        }
     }
 
     async Task HearAllAsync(CancellationToken ct)

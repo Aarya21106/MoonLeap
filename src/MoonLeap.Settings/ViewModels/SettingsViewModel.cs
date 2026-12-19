@@ -25,6 +25,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged, IDisposa
 {
     public static readonly IReadOnlyList<NavPage> Pages =
     [
+        new("\uE7C1", "Get started"),
         new("", "General"),
         new("", "Notch"),
         new("\uE708", "Companion"),
@@ -32,7 +33,9 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged, IDisposa
         new("\uEA80", "Brains"),
         new("", "Speech"),
         new("", "Commands"),
-        new("\uE8F1", "Command guide"),
+        new("\uE8D0", "Rules"),
+        new("\uE787", "Calendar & email"),
+        new("\uE8F1", "Guide"),
         new("", "Privacy & data"),
         new("", "About"),
     ];
@@ -50,6 +53,11 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged, IDisposa
     public static readonly IReadOnlyList<string> DictationAppSuggestions = ["whatsapp", "slack", "discord", "telegram", "outlook"];
     public static readonly IReadOnlyList<Choice> EngineChoices = [new("Local", SpeechEngine.Local), new("Cloud", SpeechEngine.Cloud)];
     public static readonly IReadOnlyList<Choice> CloudModelChoices = [new("Whisper large v3 turbo (fast)", CloudModels.Turbo), new("Whisper large v3 (most accurate)", CloudModels.Large)];
+    public static readonly IReadOnlyList<Choice> WhisperLanguageChoices = [new("English (Tamil words in English letters)", "en"), new("Detect (Tamil in Tamil script)", "auto")];
+    /// <summary>Shown above the model list: which model to pick for Indian English and Tamil-English, from our measurements.</summary>
+    public const string SpeechModelRecommendation =
+        "For Indian English and Tamil-English: Parakeet Unified is still the best everyday choice (about 0.3 s per command, and fewer errors than Whisper in our tests). " +
+        "Whisper turbo understands more accents and languages but takes about 3 s per command on a laptop CPU; try it if Parakeet mishears you, or use Cloud (Groq Whisper) for speed.";
     public static readonly IReadOnlyList<Choice> WhatsAppModeChoices = [new("Automatic", WhatsAppMode.Auto), new("Desktop app", WhatsAppMode.App), new("WhatsApp Web (Chrome)", WhatsAppMode.Web)];
     public static readonly IReadOnlyList<Choice> DebugAudioChoices = [new("Off", DebugAudioMode.Off), new("Keep the last recording", DebugAudioMode.Last), new("Keep every recording", DebugAudioMode.All)];
 
@@ -263,6 +271,8 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged, IDisposa
     public bool IsInstalling => _installing is not null;
     public bool LivePreview { get => _s.Speech.LivePreview; set => Set(_s.Speech.LivePreview, value, v => _s.Speech.LivePreview = v); }
     public bool NameHotwords { get => _s.Speech.NameHotwords; set => Set(_s.Speech.NameHotwords, value, v => _s.Speech.NameHotwords = v); }
+    public string WhisperLanguage { get => _s.Speech.WhisperLanguage; set { if (value is not null) Set(_s.Speech.WhisperLanguage, value, v => _s.Speech.WhisperLanguage = v); } }
+    public bool RepairTranscripts { get => _s.Speech.RepairTranscripts; set => Set(_s.Speech.RepairTranscripts, value, v => _s.Speech.RepairTranscripts = v); }
     public bool BoostQuietAudio { get => _s.Speech.BoostQuietAudio; set => Set(_s.Speech.BoostQuietAudio, value, v => _s.Speech.BoostQuietAudio = v); }
     public int UnloadAfterMinutes { get => _s.Speech.UnloadAfterMinutes; set => Set(_s.Speech.UnloadAfterMinutes, value, v => _s.Speech.UnloadAfterMinutes = v); }
 

@@ -5,6 +5,7 @@
         xmlns:local="clr-namespace:MoonLeap.Settings"
         xmlns:vm="clr-namespace:MoonLeap.Settings.ViewModels"
         xmlns:sys="clr-namespace:System;assembly=System.Runtime"
+        xmlns:v="clr-namespace:MoonLeap.Settings.Views"
         Title="MoonLeap Settings"
         Width="1100" Height="760" MinWidth="560" MinHeight="440"
         WindowStartupLocation="CenterScreen"
@@ -167,11 +168,19 @@
         <!-- ===================== Pages ===================== -->
         <Grid Grid.Column="1">
 
-            <!-- Page: General -->
+            <!-- Page: Get started: one button installs everything (Views/GetStartedPage.xaml). -->
             <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=0}">
+                <StackPanel Style="{StaticResource PageColumn}">
+                    <v:GetStartedPage />
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Page: General -->
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=1}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="General" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="How MoonLeap starts listening, and how this window looks." Style="{StaticResource Text.PageSubtitle}" />
+                    <c:PageIntro Topic="Talk" Text="Turns MoonLeap on or off, and sets how it listens while you hold Ctrl+Win." />
 
                     <!-- Status: how to talk to MoonLeap, and whether it is on. -->
                     <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,24,0,0">
@@ -227,6 +236,9 @@
                                     <TextBlock Style="{StaticResource SliderValue}" Text="{Binding ReleaseTailMs, StringFormat={}{0} ms}" />
                                 </StackPanel>
                             </c:SettingRow>
+                            <c:SettingRow Icon="&#xE995;" Title="Speak answers out loud" Description="Reads answers to screen questions aloud with the Windows voice. They are always shown in the notch too.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding SpeakAnswers}" AutomationProperties.Name="Speak answers out loud" />
+                            </c:SettingRow>
                         </c:SettingsCard>
                     </Border>
 
@@ -252,10 +264,11 @@
             </ScrollViewer>
 
             <!-- Page: Notch -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=1}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=2}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Notch" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="The pill at the top of your screen that shows what MoonLeap is doing." Style="{StaticResource Text.PageSubtitle}" />
+                    <c:PageIntro Topic="Talk" Text="Shows what MoonLeap heard and did, at the top of the screen. Change how it looks here." />
 
                     <c:AdaptiveGrid MinColumnWidth="270" MaxColumns="2" Margin="0,24,0,0">
                         <c:AdaptiveGrid.Style>
@@ -355,10 +368,11 @@
             </ScrollViewer>
 
             <!-- Page: Companion -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=2}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=3}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Companion" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="The Moon floats beside your pointer and shows what MoonLeap is doing. In agent mode it flies to what MoonLeap acts on." Style="{StaticResource Text.PageSubtitle}" />
+                    <c:PageIntro Topic="Screen questions" Text="A little Moon by your pointer shows MoonLeap is listening, and flies to what it points at or works on." />
 
                     <TextBlock Text="The Moon" Style="{StaticResource Text.GroupTitle}" />
                     <Border Style="{StaticResource Card}">
@@ -383,10 +397,11 @@
             </ScrollViewer>
 
             <!-- Page: Dictation -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=3}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=4}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Dictation" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="Dictate anywhere: hold Right Alt, speak, and let go. The words are typed where your cursor is. Or hold Ctrl+Win and say “type …”." Style="{StaticResource Text.PageSubtitle}" />
+                    <c:PageIntro Topic="Dictate" Text="Hold Right Alt and speak to type anywhere. Set the style, snippets and your own words." />
 
                     <TextBlock Text="Dictation" Style="{StaticResource Text.GroupTitle}" />
                     <Border Style="{StaticResource Card}">
@@ -574,10 +589,11 @@
             </ScrollViewer>
 
             <!-- Page: Brains -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=4}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=5}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Brains" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="Brains help MoonLeap with sentences its built-in rules don't understand. Local brains run on this PC for free; cloud brains use your own API key. Nothing leaves your PC unless you allow it." Style="{StaticResource Text.PageSubtitle}" />
+                    <c:PageIntro Topic="Brains" Text="Picks the language model that understands harder sentences: on this PC (free, private) or in the cloud (your own key)." />
 
                     <TextBlock Text="Brains" Style="{StaticResource Text.GroupTitle}" />
                     <Border Style="{StaticResource Card}">
@@ -673,6 +689,7 @@
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="*" />
                                                     <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
                                                 </Grid.RowDefinitions>
 
                                                 <Grid>
@@ -751,6 +768,35 @@
                                                                 Click="OnUseBrainModelClicked" AutomationProperties.Name="{Binding Title, StringFormat=Use {0}}" />
                                                     </StackPanel>
                                                 </Grid>
+                                                <!-- Vision add-on: the model's image reader, downloaded only when the user presses Install. -->
+                                                <Border Grid.Row="4" Margin="0,14,0,0" Padding="0,12,0,0" BorderBrush="{DynamicResource Brush.Divider}" BorderThickness="0,1,0,0"
+                                                        Visibility="{Binding HasVision, Converter={StaticResource BoolToVisibility}}">
+                                                    <StackPanel DataContext="{Binding Vision}">
+                                                        <DockPanel>
+                                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="10,0,0,0">
+                                                                <Button MinWidth="76" Padding="12,5" Content="Install" IsEnabled="{Binding CanInstall}"
+                                                                        Visibility="{Binding ShowInstall, Converter={StaticResource BoolToVisibility}}"
+                                                                        Click="OnInstallVisionClicked" AutomationProperties.Name="Install the vision add-on" />
+                                                                <Button MinWidth="76" Padding="12,5" Content="Cancel"
+                                                                        Visibility="{Binding ShowCancel, Converter={StaticResource BoolToVisibility}}"
+                                                                        Click="OnCancelVisionClicked" AutomationProperties.Name="Cancel installing the vision add-on" />
+                                                                <Button MinWidth="76" Padding="12,5" Content="Remove"
+                                                                        Visibility="{Binding ShowRemove, Converter={StaticResource BoolToVisibility}}"
+                                                                        Click="OnRemoveVisionClicked" AutomationProperties.Name="Remove the vision add-on" />
+                                                            </StackPanel>
+                                                            <StackPanel>
+                                                                <TextBlock FontWeight="SemiBold"><Run Text="Vision add-on" /><Run Text="{Binding SizeText, Mode=OneWay, StringFormat={}  ·  {0}}" FontWeight="Normal" Foreground="{DynamicResource Brush.TextMuted}" /></TextBlock>
+                                                                <TextBlock Text="{Binding Description}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                                <TextBlock Text="{Binding StateLabel}" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Brush.TextMuted}" />
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                        <StackPanel Margin="0,8,0,0" Visibility="{Binding HasMessage, Converter={StaticResource BoolToVisibility}}">
+                                                            <ProgressBar Height="4" Margin="0,0,0,6" Maximum="100" Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding Indeterminate}"
+                                                                         Visibility="{Binding Busy, Converter={StaticResource BoolToVisibility}}" />
+                                                            <TextBlock Text="{Binding Message}" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Border>
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
@@ -879,10 +925,11 @@
             </ScrollViewer>
 
             <!-- Page: Speech -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=5}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=6}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Speech" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="{Binding SpeechSubtitle}" Style="{StaticResource Text.PageSubtitle}" />
+                    <c:PageIntro Topic="Talk" Text="Turns your voice into text, and turns on &#x201C;Hey Moon&#x201D; so you can talk without pressing keys." />
 
                     <TextBlock Text="Engine" Style="{StaticResource Text.GroupTitle}" />
                     <Border Style="{StaticResource Card}">
@@ -947,6 +994,7 @@
                         </Button>
                         <TextBlock Text="Speech models" Style="{StaticResource Text.GroupTitle}" Margin="0" VerticalAlignment="Center" />
                     </DockPanel>
+                    <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="2,0,0,12" Text="{x:Static vm:SettingsViewModel.SpeechModelRecommendation}" />
                     <ItemsControl ItemsSource="{Binding Models}" Focusable="False">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate><c:AdaptiveGrid MinColumnWidth="330" MaxColumns="2" /></ItemsPanelTemplate>
@@ -1044,7 +1092,7 @@
                     <TextBlock Text="Hey Moon" Style="{StaticResource Text.GroupTitle}" />
                     <Border Style="{StaticResource Card}">
                         <c:SettingsCard>
-                            <c:SettingRow Icon="&#xE720;" Title="Say “Hey Moon” to start" Description="The microphone listens on this PC for “Hey Moon” only; nothing is recorded or sent until you say it.">
+                            <c:SettingRow Icon="&#xE720;" Title="Say “Hey Moon” to start" Description="The microphone listens on this PC for “Hey Moon” only; nothing is recorded or sent until you say it. What you say after it goes to your speech engine (Groq if Cloud speech is on).">
                                 <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding WakeWordEnabled}" AutomationProperties.Name="Say Hey Moon to start" />
                             </c:SettingRow>
                             <c:SettingRow Icon="&#xE896;" Title="Listener model" Description="A 17 MB English keyword model that runs on this PC. Turning Hey Moon on installs it.">
@@ -1087,6 +1135,23 @@
                         </c:SettingsCard>
                     </Border>
 
+                    <!-- Conversation: after "Hey Moon" it stays awake for follow-ups until you say bye or stay quiet. -->
+                    <TextBlock Text="Conversation" Style="{StaticResource Text.GroupTitle}" />
+                    <Border Style="{StaticResource Card}">
+                        <c:SettingsCard>
+                            <c:SettingRow Icon="&#xE8BD;" Title="Stay awake after Hey Moon" Description="Keep talking without saying Hey Moon again. Say “bye”, “that's all” or “go to sleep” to stop; it also sleeps after this long of quiet. 0 = one command each time.">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider Width="170" Minimum="0" Maximum="60" TickFrequency="5" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                            Value="{Binding WakeStayAwakeSeconds}" AutomationProperties.Name="Seconds of quiet before Moon sleeps" />
+                                    <TextBlock Style="{StaticResource SliderValue}" Text="{Binding WakeStayAwakeSeconds, StringFormat={}{0:0} s}" />
+                                </StackPanel>
+                            </c:SettingRow>
+                            <c:SettingRow Icon="&#xE767;" Title="Spoken replies" Description="Moon answers small talk and questions out loud with the Windows voice (the microphone is muted while it speaks). Replies always show on the notch.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding WakeSpokenReplies}" AutomationProperties.Name="Spoken replies" />
+                            </c:SettingRow>
+                        </c:SettingsCard>
+                    </Border>
+
                     <TextBlock Text="Recognition" Style="{StaticResource Text.GroupTitle}" />
                     <Border Style="{StaticResource Card}">
                         <c:SettingsCard>
@@ -1096,6 +1161,13 @@
                             </c:SettingRow>
                             <c:SettingRow Visibility="{Binding IsLocalEngine, Converter={StaticResource BoolToVisibility}}" Icon="&#xE8C1;" Title="Live text while speaking" Description="Turn off to use less CPU while you talk.">
                                 <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding LivePreview}" AutomationProperties.Name="Live text while speaking" />
+                            </c:SettingRow>
+                            <c:SettingRow Visibility="{Binding IsLocalEngine, Converter={StaticResource BoolToVisibility}}" Icon="&#xF2B7;" Title="Whisper language" Description="Only for a Whisper model. English writes Tamil words in English letters, which commands need.">
+                                <ComboBox Width="260" ItemsSource="{x:Static vm:SettingsViewModel.WhisperLanguageChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding WhisperLanguage}" AutomationProperties.Name="Whisper language" />
+                            </c:SettingRow>
+                            <c:SettingRow Icon="&#xE8AC;" Title="Fix misheard names" Description="“open no pad” becomes “open Notepad”, by sound, using your apps and contacts. Never changes dictation.">
+                                <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding RepairTranscripts}" AutomationProperties.Name="Fix misheard names" />
                             </c:SettingRow>
                             <c:SettingRow Icon="&#xE77B;" Title="Favour names I use" Badge="Needs restart" Description="Helps with app and contact names. Experimental: can change ordinary words.">
                                 <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding NameHotwords}" AutomationProperties.Name="Favour names I use" />
@@ -1124,10 +1196,11 @@
             </ScrollViewer>
 
             <!-- Page: Commands -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=6}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=7}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Commands" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="Choose what MoonLeap may do. A command that is off is ignored, and the notch tells you why." Style="{StaticResource Text.PageSubtitle}" />
+                    <c:PageIntro Topic="Apps &amp; windows" Text="Switch kinds of commands on or off. A command that is off is simply ignored." />
 
                     <TextBlock Text="Allowed actions" Style="{StaticResource Text.GroupTitle}" />
                     <c:AdaptiveGrid MinColumnWidth="290" MaxColumns="2">
@@ -1181,22 +1254,36 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- Page: Command guide: one compact line per command; click a line to open everything about it. -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=7}">
+            <!-- Page: Rules: your own voice rules (Views/RulesPage.xaml). -->
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=8}">
+                <StackPanel Style="{StaticResource PageColumn}">
+                    <v:RulesPage />
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Page: Calendar & email (Views/BriefingPage.xaml) -->
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=9}">
+                <StackPanel Style="{StaticResource PageColumn}">
+                    <v:BriefingPage />
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Page: Guide: sections in plain words (Views/GuideTopicsView.xaml), then one compact line per command; click a line to open everything about it. -->
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=10}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Text="{Binding Guide.Summary}" FontSize="12.5" VerticalAlignment="Bottom" Margin="12,0,0,5" Foreground="{DynamicResource Brush.TextMuted}" />
-                        <TextBlock Text="Command guide" Style="{StaticResource Text.PageTitle}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="Guide" Style="{StaticResource Text.PageTitle}" TextTrimming="CharacterEllipsis" />
                     </DockPanel>
-                    <TextBlock Text="Everything MoonLeap understands. Click a command to see what it does and every way to say it." Style="{StaticResource Text.PageSubtitle}" />
+                    <TextBlock Text="How to use MoonLeap in plain words, and everything it understands. Pick a section, or search both." Style="{StaticResource Text.PageSubtitle}" />
 
                     <Grid Margin="0,22,0,0">
                         <TextBox x:Name="GuideSearch" Padding="36,9,10,9" FontSize="14" VerticalContentAlignment="Center"
                                  Text="{Binding Guide.Query, UpdateSourceTrigger=PropertyChanged, Delay=120}"
-                                 AutomationProperties.Name="Search commands" KeyDown="OnGuideSearchKeyDown" />
+                                 AutomationProperties.Name="Search the guide" KeyDown="OnGuideSearchKeyDown" />
                         <TextBlock Text="&#xE721;" Style="{StaticResource Text.Icon}" FontSize="14" IsHitTestVisible="False" Margin="13,0,0,0" HorizontalAlignment="Left"
                                    Foreground="{DynamicResource Brush.TextMuted}" />
-                        <TextBlock Text="Search by name, or by problem: “crash”, “blurry text”…" IsHitTestVisible="False" Margin="38,0,12,0" VerticalAlignment="Center"
+                        <TextBlock Text="Search the guide: “new tab”, “privacy”, “crash”…" IsHitTestVisible="False" Margin="38,0,12,0" VerticalAlignment="Center"
                                    Foreground="{DynamicResource Brush.TextMuted}" FontSize="14" TextTrimming="CharacterEllipsis">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
@@ -1212,6 +1299,7 @@
                     </Grid>
                     <ListBox Style="{StaticResource Tabs}" Margin="0,10,0,0" ItemsSource="{x:Static vm:GuideViewModel.GroupChoices}"
                              SelectedItem="{Binding Guide.GroupFilter}" AutomationProperties.Name="Show only" />
+                    <v:GuideTopicsView x:Name="GuideTopicsPanel" DataContext="{Binding Guide}" />
 
                     <StackPanel Margin="0,44,0,0" HorizontalAlignment="Center" Visibility="{Binding Guide.NoResults, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Text="Nothing matches" FontWeight="SemiBold" FontSize="14" HorizontalAlignment="Center" />
@@ -1261,6 +1349,7 @@
                                                                 <RowDefinition Height="Auto" />
                                                                 <RowDefinition Height="Auto" />
                                                                 <RowDefinition Height="Auto" />
+                                                                <RowDefinition Height="Auto" />
                                                             </Grid.RowDefinitions>
                                                             <TextBlock Grid.ColumnSpan="2" Text="{Binding Description}" TextWrapping="Wrap" FontSize="13" LineHeight="20" Margin="0,0,0,12" Foreground="{DynamicResource Brush.Text}" />
                                                             <TextBlock Grid.Row="1" Text="SAY" Style="{StaticResource Text.DetailLabel}" Margin="0,3,0,0" />
@@ -1270,6 +1359,8 @@
                                                             <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding AlsoSay}" Style="{StaticResource Text.Phrase}" TextWrapping="Wrap" Margin="0,4,0,0"
                                                                        Foreground="{DynamicResource Brush.TextSecondary}"
                                                                        Visibility="{Binding HasAlso, Converter={StaticResource BoolToVisibility}}" />
+                                                            <TextBlock Grid.Row="3" Text="TRY IT" Style="{StaticResource Text.DetailLabel}" Margin="0,10,0,0" />
+                                                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding TryIt}" TextWrapping="Wrap" FontSize="12.5" Margin="0,9,0,0" Foreground="{DynamicResource Brush.TextSecondary}" />
                                                         </Grid>
                                                     </Expander>
                                                 </DataTemplate>
@@ -1284,10 +1375,11 @@
             </ScrollViewer>
 
             <!-- Page: Privacy & data -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=8}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=11}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="Privacy &amp; data" Style="{StaticResource Text.PageTitle}" />
                     <TextBlock Text="{Binding PrivacySubtitle}" Style="{StaticResource Text.PageSubtitle}" />
+                    <c:PageIntro Topic="Privacy" Text="Shows what MoonLeap keeps on this PC and where, and lets you open or clear it." />
 
                     <c:AdaptiveGrid MinColumnWidth="210" MaxColumns="3" Margin="0,24,0,0">
                         <c:InfoTile IsAccent="True" Icon="&#xEA18;" Title="{Binding PrivacyTitle}" Description="{Binding PrivacyDescription}" />
@@ -1329,9 +1421,10 @@
             </ScrollViewer>
 
             <!-- Page: About -->
-            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=9}">
+            <ScrollViewer Style="{StaticResource PageScroller}" Visibility="{Binding PageIndex, Converter={StaticResource ShowWhen}, ConverterParameter=12}">
                 <StackPanel Style="{StaticResource PageColumn}">
                     <TextBlock Text="About" Style="{StaticResource Text.PageTitle}" />
+                    <c:PageIntro Text="The version, and a quick reminder of how to use MoonLeap." />
 
                     <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,20,0,0">
                         <DockPanel>

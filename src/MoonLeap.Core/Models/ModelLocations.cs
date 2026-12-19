@@ -7,7 +7,7 @@ namespace MoonLeap.Core.Models;
 /// </summary>
 public static class ModelLocations
 {
-    private static readonly string[] RequiredFiles = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"];
+    private static readonly string[] TransducerFiles = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"];
 
     public static string UserRoot { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoonLeap", "models");
@@ -25,8 +25,34 @@ public static class ModelLocations
         if (Directory.Exists(user) && seen.Add(user)) yield return user;
     }
 
-    /// <summary>True when the folder holds every file a Parakeet transducer needs.</summary>
-    public static bool IsComplete(string dir) => Directory.Exists(dir) && RequiredFiles.All(f => File.Exists(Path.Combine(dir, f)));
+    /// <summary>True when the folder holds every file a Parakeet transducer or a Whisper model needs.</summary>
+    public static bool IsComplete(string dir) => KindOf(dir) is not null;
+
+    /// <summary>What kind of model the folder holds, or null when it is not a complete model.</summary>
+    public static SpeechModelKind? KindOf(string dir)
+    {
+        if (!Directory.Exists(dir)) return null;
+        if (TransducerFiles.All(f => File.Exists(Path.Combine(dir, f)))) return SpeechModelKind.Transducer;
+        return WhisperPrefix(dir) is null ? null : SpeechModelKind.Whisper;
+    }
+
+    /// <summary>
+    /// The file prefix of a Whisper model exported by sherpa-onnx ("turbo" for turbo-encoder.int8.onnx, turbo-decoder.int8.onnx and
+    /// turbo-tokens.txt), or null when the folder does not hold all three. Only the int8 files are used.
+    /// </summary>
+    public static string? WhisperPrefix(string dir)
+    {
+        if (!Directory.Exists(dir)) return null;
+        const string encoderSuffix = "-encoder.int8.onnx";
+        foreach (var encoder in Directory.EnumerateFiles(dir, "*" + encoderSuffix).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            var name = Path.GetFileName(encoder);
+            var prefix = name[..^encoderSuffix.Length];
+            if (prefix.Length > 0 && File.Exists(Path.Combine(dir, prefix + "-decoder.int8.onnx")) && File.Exists(Path.Combine(dir, prefix + "-tokens.txt")))
+                return prefix;
+        }
+        return null;
+    }
 
     /// <summary>The folder of model <paramref name="id"/>, or null. Dot-folders (downloads in progress) are never models.</summary>
     public static string? Find(string id, string baseDir, string? userRoot = null)
@@ -40,7 +66,7 @@ public static class ModelLocations
         return null;
     }
 
-    /// <summary>Every folder that holds a complete model, as (id, path). The nearest one wins when an id appears twice.</summary>
+    /// <summary>Every folder that holds a complete speech model, as (id, path). The nearest one wins when an id appears twice.</summary>
     public static IReadOnlyList<(string Id, string Path)> Installed(string baseDir, string? userRoot = null)
     {
         var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

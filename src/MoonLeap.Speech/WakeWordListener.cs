@@ -31,7 +31,8 @@ public sealed class WakeWordListener : IDisposable
     private WakeCommandRecorder _recorder = new();
     private readonly WakeGate _quiet = new(); // the spotter only decodes while there is sound
     private double _endSilence = 1.0;
-    private volatile bool _listening, _cancelRequested, _disposed;
+    private volatile bool _listening, _cancelRequested, _disposed, _muted, _warmRequested;
+    private double _followUpWait = -1; // > 0: open a follow-up recording that waits this long for speech (set by FollowUp, taken by the worker)
     private long _lastAudio = Stopwatch.GetTimestamp();
     private long _busyTicks, _heardSamples, _decodedSamples;
 
@@ -87,6 +88,24 @@ public sealed class WakeWordListener : IDisposable
         _lastAudio = Stopwatch.GetTimestamp();
         try { _mic.Start(); }
         catch { _listening = false; throw; }
+        _warmRequested = true; // load the spotter now, not on the first sound: the first "Hey Moon" must not wait seconds for it
+        _audio.Writer.TryWrite([]);
+    }
+
+    /// <summary>
+    /// While true the microphone's audio is dropped (MoonLeap is speaking and must not hear itself): no wake phrase, no recording.
+    /// Unmuting starts the spotter afresh.
+    /// </summary>
+    public bool Muted { get => _muted; set => _muted = value; }
+
+    /// <summary>See <see cref="WakeCommandRecorder.TrustLookback"/>: on in conversation mode, so "hey moon pause" said fast is not lost.</summary>
+    public bool TrustLookback { get; set; }
+
+    /// <summary>A conversation follow-up: open a recording now, without the wake phrase, that waits up to <paramref name="waitSeconds"/> for speech.</summary>
+    public void FollowUp(double waitSeconds)
+    {
+        Interlocked.Exchange(ref _followUpWait, Math.Max(1, waitSeconds));
+        _audio.Writer.TryWrite([]);
     }
 
     /// <summary>Closes the microphone. A command being recorded is delivered as cancelled.</summary>
@@ -150,7 +169,9 @@ public sealed class WakeWordListener : IDisposable
             if (_recorder.Cancel() is { } cancelled) _commands.Writer.TryWrite(cancelled);
             stale = true;
         }
-        if (!_listening || samples.Length == 0) return stale;
+        if (!_listening) return stale;
+        if (samples.Length == 0 && !_warmRequested && Volatile.Read(ref _followUpWait) <= 0) return stale;
+        _warmRequested = false;
 
         (string Dir, string Phrase, double Sensitivity)? wanted;
         lock (_gate) { wanted = _wanted; _recorder.EndSilenceSeconds = _endSilence; }
@@ -162,6 +183,15 @@ public sealed class WakeWordListener : IDisposable
             _built = wanted;
             stale = false;
         }
+
+        var followUp = Interlocked.Exchange(ref _followUpWait, -1);
+        if (followUp > 0 && !_recorder.Recording)
+        {
+            _recorder.WaitForSpeechSeconds = followUp;
+            _recorder.Listen();
+        }
+        if (samples.Length == 0) return stale;
+        if (_muted) return true;
 
         if (_recorder.Push(samples) is { } finished)
         {
@@ -182,6 +212,10 @@ public sealed class WakeWordListener : IDisposable
         {
             Interlocked.Add(ref _decodedSamples, chunk.Length);
             if (_spotter.Feed(chunk) is not { Count: > 0 } found) continue;
+            if (found.All(d => WakeKeywords.IsDecoy(d.Keyword))) continue; // "hey Mona": not the wake phrase
+            found.RemoveAll(d => WakeKeywords.IsDecoy(d.Keyword));
+            _recorder.WaitForSpeechSeconds = 5;
+            _recorder.TrustLookback = TrustLookback;
             _recorder.Wake();
             _quiet.Reset();
             Woke?.Invoke(found[0]);

@@ -12,7 +12,7 @@ public sealed record CatalogEntry(
 public enum CommandFeature { OpenApps, CloseApps, ForceClose, WindowControl, VirtualDesktops, ChromeSearch, WhatsApp, SystemSettings, Files, Always }
 
 /// <summary>Everything MoonLeap supports. Windows tools and settings pages come straight from <see cref="SystemSettings.All"/>, so the list can never drift from what really works.</summary>
-public static class CommandCatalog
+public static partial class CommandCatalog
 {
     public const string GroupApps = "Apps";
     public const string GroupWindows = "Windows & desktops";
@@ -22,8 +22,12 @@ public static class CommandCatalog
     public const string GroupPages = "Settings pages";
     public const string GroupSecurity = "Windows Security";
     public const string GroupAnswers = "Answers";
+    public const string GroupBrowser = "Browser";
+    public const string GroupEditing = "Editing";
+    public const string GroupScreen = "Screen questions";
+    public const string GroupAgent = "Agent tasks";
 
-    public static readonly IReadOnlyList<string> Groups = [GroupApps, GroupWindows, GroupFiles, GroupWeb, GroupTools, GroupPages, GroupSecurity, GroupAnswers];
+    public static readonly IReadOnlyList<string> Groups = [GroupApps, GroupWindows, GroupFiles, GroupBrowser, GroupEditing, GroupWeb, GroupScreen, GroupAgent, GroupTools, GroupPages, GroupSecurity, GroupAnswers];
 
     private static readonly string[] None = [];
 
@@ -122,6 +126,7 @@ public static class CommandCatalog
                 : $"Opens {t.Name}.";
             list.Add(new CatalogEntry(group, t.Name, description, [$"open {say}", $"close {say}"], t.Aliases, Keywords.TryGetValue(t.Name, out var k) ? k : None, CommandFeature.SystemSettings));
         }
+        AddGuideEntries(list); // browser, editing, screen questions and agent tasks: CommandCatalog.Guide.cs
         return list;
     }
 

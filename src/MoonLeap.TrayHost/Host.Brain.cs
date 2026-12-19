@@ -19,9 +19,9 @@ internal sealed partial class MoonLeapHost
     {
         var settings = Cfg().Brains;
         var said = transcript.Trim();
-        if (origin != ActionOrigin.Reflex || !settings.Enabled || !settings.UnderstandFallback || said.Length < 3 || said.Length > 500
+        if (SafetyGate.IsUntrusted(origin) || !settings.Enabled || !settings.UnderstandFallback || said.Length < 3 || said.Length > 500
             || !CommandRewriter.WorthAsking(said)) return false;
-        var app = KeyboardInjector.ForegroundProcessName();
+        var app = KeyboardInjector.ForegroundAppName();
         notch.Show(NotchKind.Working, "Thinking", NotchPolicy.TailForDisplay(said, 40));
         var timer = Stopwatch.StartNew();
         BrainDesk.Outcome outcome;
@@ -46,9 +46,10 @@ internal sealed partial class MoonLeapHost
         if (result.Command is null) return false;
         Console.WriteLine($"  -> Understood as: \"{result.Command}\"");
         notch.Show(NotchKind.Success, "Understood as", NotchPolicy.TailForDisplay(result.Command, 40));
-        origin = ActionOrigin.Agent;
+        var previousOrigin = origin;
+        origin = ActionOrigin.Rewrite;
         try { await HandleAsync(result.Command); }
-        finally { origin = ActionOrigin.Reflex; }
+        finally { origin = previousOrigin; }
         return true;
     }
 

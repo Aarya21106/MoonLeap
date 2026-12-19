@@ -28,8 +28,23 @@ internal sealed partial class MoonLeapHost
         if (!Cfg().Commands.SystemSettings) { Blocked("Windows settings"); return; }
         Console.WriteLine($"  -> {(close ? "Close" : "Open")} {target.Name}");
         notch.Show(NotchKind.Working, close ? "Closing" : "Opening", target.Name);
+        if (!close)
+        {
+            // A brain's plan may never open a shell or an admin tool, and asks before opening any other page (by key, not voice).
+            var gate = SafetyGate.Evaluate(new(ActionKind.OpenPlace, target.FileName, target.Arguments, origin, Name: target.Name));
+            if (gate.Denied)
+            {
+                Console.WriteLine($"  Refused: {gate.Reason}");
+                notch.Show(NotchKind.Warning, "Not allowed", NotchPolicy.TailForDisplay(gate.Reason, 44));
+                return;
+            }
+            if (dry) { Console.WriteLine($"  (dry run) safety gate: {Describe(gate)}"); return; }
+            if (gate.NeedsConfirmation && !await AskAsync($"Open {target.Name}?", keyOnly: SafetyGate.IsUntrusted(origin))) return;
+            SettingsLauncher.Open(target);
+            notch.Show(NotchKind.Success, "Opened", target.Name);
+            return;
+        }
         if (dry) return;
-        if (!close) { SettingsLauncher.Open(target); notch.Show(NotchKind.Success, "Opened", target.Name); return; }
 
         var closed = await SettingsLauncher.CloseAsync(target);
         if (closed.Found == 0)
@@ -144,8 +159,9 @@ internal sealed partial class MoonLeapHost
                 continue;
             }
             // A brain's rewrite may close something only after a yes (force close and administrator ask at their own step below).
-            if (gate.NeedsConfirmation && origin != ActionOrigin.Reflex && verb is CommandVerb.Close or CommandVerb.Quit
-                && !await AskAsync($"{verb.ToString().ToLowerInvariant()} {app.DisplayName}?")) continue;
+            // An agent's open asks too, answered by key only (a voice "yes" could come from the screen or the room).
+            if (gate.NeedsConfirmation && origin != ActionOrigin.Reflex && verb is CommandVerb.Close or CommandVerb.Quit or CommandVerb.Open
+                && !await AskAsync($"{verb.ToString().ToLowerInvariant()} {app.DisplayName}?", keyOnly: verb == CommandVerb.Open && SafetyGate.IsUntrusted(origin))) continue;
             if (Cfg().Privacy.RememberUsage) usage.Record(app.DisplayName); // remembered as a hint for which app a mishearing probably meant
             switch (verb)
             {

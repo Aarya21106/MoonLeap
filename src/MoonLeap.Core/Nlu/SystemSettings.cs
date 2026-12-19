@@ -182,7 +182,17 @@ public static partial class SystemSettings
         if (Index.TryGetValue(key, out var hit)) return hit;
         var words = Suffix().Replace(TextNormalizer.Normalize(name), "");
         if (Index.TryGetValue(TextNormalizer.Squash(words), out hit)) return hit;
+        if (IsAppNotSetting(words)) return null; // "windows terminal" sounds like "windows services" but is an app
         return BySound(words);
+    }
+
+    // Apps whose names sound like a settings entry: never matched by sound ("windows terminal" is not Services).
+    private static readonly string[] AppsNotSettings = ["terminal", "command prompt", "powershell", "cmd", "console", "shell", "bash", "wsl"];
+
+    private static bool IsAppNotSetting(string words)
+    {
+        var padded = " " + words + " ";
+        return AppsNotSettings.Any(a => padded.Contains(" " + a + " ", StringComparison.Ordinal));
     }
 
     private const double SoundThreshold = 0.85;

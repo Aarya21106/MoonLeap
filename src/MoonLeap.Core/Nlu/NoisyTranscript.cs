@@ -96,7 +96,7 @@ public static partial class NoisyTranscript
     private static partial Regex WhatsAppThenMessage();
 
     // Spotify heard as "spotty fy", "spot if I", "spot a fly", "Spotify's", only right after a verb or "on" and at the end of a clause.
-    [GeneratedRegex(@"(?<pre>(?:^|\s)(?:open|launch|start|close|quit|go\s+to|switch\s+to|on|in|using|with|from|via)\s+)(?:spott?y\s*fy|spot\s+if\s+i|spot\s+a\s+fly|spotify['’]?s)(?=\s*$|\s*[,.;:!]|\s+(?:and|then)\b)", Opt)]
+    [GeneratedRegex(@"(?<pre>(?:^|\s)(?:open|launch|start|close|quit|go\s+to|switch\s+to|on|in|using|with|from|via)\s+)(?:spott?y\s*fy|spot\s+if\s+i|spot\s+a\s+fly|spot\s+ify|spot\s+i\s+fy|spotify['’]?s)(?=\s*$|\s*[,.;:!]|\s+(?:and|then)\b)", Opt)]
     private static partial Regex SpotifyHeard();
 
     [GeneratedRegex(@"^" + Lead + @"(?:open|launch|start|close|quit|go\s+to|switch\s+to|play|on|in|using|with)\b", Opt)]

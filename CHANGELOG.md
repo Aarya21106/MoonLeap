@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Phase 8: Skydive parity
+- Screen questions ("what's on my screen", "which button clears this") with the moon pointing at the answer; "how do I…" lessons; optional vision add-on for the built-in brain.
+- Always-on "Hey Moon" conversation: stays awake for follow-ups, local small talk, spoken replies, goodbyes; "Hey Mona" no longer wakes it.
+- Rules by voice ("whenever I say anime time, open aniwatch.com in Brave"), startup-tab rules, opt-in double-snap trigger, Settings → Rules.
+- Calendar (ICS) and email (IMAP, read-only) briefing, local by default, secrets in DPAPI, Settings → Calendar & email.
+- Natural speech: self-corrections, polite wrappers, go/swipe left-right, power, absolute volume, site search, local time, talk is never a command.
+- Get started page with one-click setup, a section guide and "Learn more" strips; Whisper turbo as an opt-in speech model; misheard-name repair.
+- Agent: streamed line execution, user takeover stops Drive runs, shorter table, dialogs first, overlays excluded from capture, latency log and `--agent-bench`, done must match the screen.
+- Safety: terminal/admin refusal for brain origins, Enter and risky-dialog confirms, look-alike and Tamil risk words, per-turn privacy routing, Wake origin, deliberate Y, screen and log secret redaction, command deny list with line tracking, fail-closed risk decider, countdown confirm, single-agent lock, signed-Ollama-only auto start, local action audit log.
+
 ### Added
 
 - "Hey Moon": say it to start MoonLeap without the hotkey ("Hey Moon, open notepad" in one breath works). Detection runs on this PC with a 17 MB model; off until you turn it on in Settings → Speech.

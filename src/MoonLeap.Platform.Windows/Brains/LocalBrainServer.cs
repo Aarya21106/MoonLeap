@@ -109,9 +109,11 @@ public sealed class LocalBrainServer : IDisposable
                 throw new LocalBrainServerException($"{model.Title} is not installed. Install it in Settings > Brains.");
 
             var gpu = !_cpuOnly;
+            // The vision add-on, when installed, lets the model read screenshots ("what's on my screen").
+            var mmproj = LocalBrainLocations.IsVisionInstalled(model, _root) ? LocalBrainLocations.VisionFile(model, _root) : null;
             for (var attempt = 0; ; attempt++)
             {
-                var result = await StartOnceAsync(exe, modelPath, model.Id, gpu, linked.Token).ConfigureAwait(false);
+                var result = await StartOnceAsync(exe, modelPath, model.Id, gpu, linked.Token, mmproj).ConfigureAwait(false);
                 if (result.Endpoint is { } endpoint)
                 {
                     if (!gpu) _cpuOnly = true;
@@ -157,7 +159,7 @@ public sealed class LocalBrainServer : IDisposable
 
     private readonly record struct StartResult(LocalBrainEndpoint? Endpoint, string Error, bool Exited, bool PortTaken);
 
-    private async Task<StartResult> StartOnceAsync(string exe, string modelPath, string alias, bool gpu, CancellationToken ct)
+    private async Task<StartResult> StartOnceAsync(string exe, string modelPath, string alias, bool gpu, CancellationToken ct, string? mmprojPath = null)
     {
         var port = FreeLoopbackPort();
         var key = NewKey();
@@ -170,7 +172,7 @@ public sealed class LocalBrainServer : IDisposable
             RedirectStandardOutput = true,
             WorkingDirectory = Path.GetDirectoryName(exe)!,
         };
-        foreach (var arg in LocalBrainLaunch.Arguments(modelPath, port, alias, gpu)) start.ArgumentList.Add(arg);
+        foreach (var arg in LocalBrainLaunch.Arguments(modelPath, port, alias, gpu, mmprojPath)) start.ArgumentList.Add(arg);
         // llama.cpp reads LLAMA_ARG_* settings from the environment; none of the user's may change how MoonLeap's copy runs.
         foreach (var name in start.Environment.Keys.Where(k => k.StartsWith("LLAMA_", StringComparison.OrdinalIgnoreCase)).ToList()) start.Environment.Remove(name);
         start.Environment["LLAMA_API_KEY"] = key; // not on the command line, where any process list would show it
@@ -200,7 +202,14 @@ public sealed class LocalBrainServer : IDisposable
                     var portTaken = tail.Contains("bind", StringComparison.OrdinalIgnoreCase) || tail.Contains("address already in use", StringComparison.OrdinalIgnoreCase);
                     return new(null, tail, Exited: true, PortTaken: portTaken);
                 }
-                if (await IsHealthyAsync(baseUrl, key, ct).ConfigureAwait(false))
+                // The key goes only to our own child: another program that grabbed the port first would otherwise receive it.
+                var owner = MoonLeap.Platform.Windows.Security.NativeTrust.ListeningOwner(port);
+                if (owner is { } pid && pid != process.Id)
+                {
+                    StopLocked();
+                    return new(null, $"Another program (process {pid}) took port {port}.", Exited: true, PortTaken: true);
+                }
+                if (owner is not null && await IsHealthyAsync(baseUrl, key, ct).ConfigureAwait(false))
                     return new(new LocalBrainEndpoint(baseUrl + "/v1", key, alias, gpu), "", Exited: false, PortTaken: false);
                 await Task.Delay(250, ct).ConfigureAwait(false);
             }

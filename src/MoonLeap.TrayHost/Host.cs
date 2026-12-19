@@ -76,7 +76,7 @@ internal sealed partial class MoonLeapHost : IDisposable
 
     // Push-to-talk only: created by RunPushToTalkAsync, never used by a typed command.
     bool settingsOpenedForModel = false;
-    ParakeetRecognizer? localRecognizer;
+    LocalModelRecognizer? localRecognizer;
     ISpeechRecognizer recognizer = null!;
     Timer? trimTimer;
     WaveInCapture? mic;
@@ -148,8 +148,12 @@ internal sealed partial class MoonLeapHost : IDisposable
     public async Task RunPushToTalkAsync()
     {
         bool useHotwords = Environment.GetEnvironmentVariable("MOONLEAP_HOTWORDS") == "1" || Cfg().Speech.NameHotwords;
-        localRecognizer = new ParakeetRecognizer(() => FindModelDir(ResolveModelName() ?? "none"), idleUnload: TimeSpan.FromMinutes(Cfg().Speech.UnloadAfterMinutes),
-            hotwordPhrases: useHotwords ? HotwordPhrases : null);
+        var idleUnload = TimeSpan.FromMinutes(Cfg().Speech.UnloadAfterMinutes);
+        Func<string> modelDir = () => FindModelDir(ResolveModelName() ?? "none");
+        // The chosen model may be a Parakeet transducer or Whisper; each press goes to the recognizer for the kind installed.
+        localRecognizer = new LocalModelRecognizer(modelDir,
+            new ParakeetRecognizer(modelDir, idleUnload, hotwordPhrases: useHotwords ? HotwordPhrases : null),
+            new WhisperRecognizer(modelDir, () => Cfg().Speech.WhisperLanguage, idleUnload));
         // Names are sent to the cloud engine as a soft hint only when "Favour names I use" is on.
         var cloudRecognizer = new GroqRecognizer(CloudKeyStore.Load, () => Cfg().Speech.CloudModel,
             names: () => Cfg().Speech.NameHotwords ? HotwordPhrases() : []);
@@ -181,6 +185,7 @@ internal sealed partial class MoonLeapHost : IDisposable
         StartNotch();
         talk.Level += notch.SetLevel;
         StartWakeWord(); // "Hey Moon", when it is on in Settings (Host.Wake.cs)
+        StartSnap();     // two snaps start the snap rule, when it is on in Settings > Rules (Host.Rules.cs)
 
         // Three independent stages, so none of them can make another miss something:
         //   this loop     only starts and stops recordings, and never waits;
@@ -203,6 +208,12 @@ internal sealed partial class MoonLeapHost : IDisposable
         try
         {
             var w = created = new NotchWindow(Cfg);
+            // "Get started…" stays in the tray menu until there is a way to hear and a brain; on the very first run the page opens by itself, once.
+            w.ShowGetStarted = () => !MoonLeap.Core.Setup.SetupState.IsComplete(Cfg(), AppContext.BaseDirectory, CloudKeyStore.Exists);
+            w.GetStartedRequested += () =>
+            {
+                if (SettingsApp.Open("Get started") is { } error) { Console.WriteLine("  " + error); notch.Show(NotchKind.Error, "Settings unavailable", "Build MoonLeap.Settings first"); }
+            };
             w.SettingsRequested += () =>
             {
                 if (SettingsApp.Open() is { } error) { Console.WriteLine("  " + error); notch.Show(NotchKind.Error, "Settings unavailable", "Build MoonLeap.Settings first"); }
@@ -227,6 +238,8 @@ internal sealed partial class MoonLeapHost : IDisposable
             paused = !Cfg().General.Enabled;
             w.SetPaused(paused);
             w.Start();
+            if (MoonLeap.Core.Setup.SetupState.ShouldOpenOnFirstRun(Cfg(), AppContext.BaseDirectory, CloudKeyStore.Exists) && SettingsApp.Open("Get started") is null)
+                MoonLeap.Core.Setup.SetupState.MarkFirstRunShown();
             notch.Inner = StartCompanion() is { } moon ? new CompanionTee(w, moon) : w;
             notch.Show(NotchKind.Success, "MoonLeap is ready", "Hold Ctrl+Win to talk");
             window = w; // disposed with the host
@@ -272,9 +285,10 @@ internal sealed partial class MoonLeapHost : IDisposable
                         // First run: there is nothing to listen with yet. Say so and open the page that sets one up.
                         if (UsingCloud()) notch.Show(NotchKind.Error, "No Groq key", "Add one in Settings > Speech");
                         else notch.Show(NotchKind.Error, "No speech model", "Install one in Settings > Speech");
-                        if (!settingsOpenedForModel) { settingsOpenedForModel = true; SettingsApp.Open("Speech"); }
+                        if (!settingsOpenedForModel) { settingsOpenedForModel = true; SettingsApp.Open("Get started"); }
                         break;
                     }
+                    NoteHeard();
                     HoldTrim();
                     _ = recognizer.Prepare().ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); // reported when transcribing
                     try { talk.Begin(); }
@@ -332,6 +346,7 @@ internal sealed partial class MoonLeapHost : IDisposable
     {
         BrainDesk.Shutdown();
         DisposeWakeWord();
+        DisposeSnap();
         companion?.Dispose();
         window?.Dispose();
         hook?.Dispose();

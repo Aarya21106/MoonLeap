@@ -32,6 +32,18 @@ public sealed record LocalBrainModel(
     string Sha256)
 {
     public Uri Url => new($"https://huggingface.co/{Repo}/resolve/{Commit}/{File}");
+
+    /// <summary>The optional vision add-on (a multimodal projector) that lets this model see screenshots; null if it has none.</summary>
+    public LocalBrainVision? Vision { get; init; }
+}
+
+/// <summary>
+/// A model's vision add-on: the mmproj GGUF from the same repository and commit, pinned by size and SHA-256. Installed next to the
+/// model file; llama-server gets it with --mmproj. Reinstalling or removing the model removes it too.
+/// </summary>
+public sealed record LocalBrainVision(string File, long Bytes, string Sha256)
+{
+    public Uri UrlFor(LocalBrainModel model) => new($"https://huggingface.co/{model.Repo}/resolve/{model.Commit}/{File}");
 }
 
 /// <summary>
@@ -53,7 +65,10 @@ public static class LocalBrainCatalog
             "Fast: about a second per command on a laptop GPU.",
             "Best with Indian English and Tanglish. Needs about 4 GB of memory.",
             "unsloth/gemma-4-E2B-it-GGUF", "0314792d7f1f7e229411f620751375812bb9faf2", "gemma-4-E2B-it-Q4_K_M.gguf",
-            3_106_738_272, 4096, "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8"),
+            3_106_738_272, 4096, "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8")
+        {
+            Vision = new("mmproj-F16.gguf", 985_654_080, "140be8d7849741f88c50757d529b84373ee8e27052cc2236855b537f4a8215fa"),
+        },
         new("qwen3-4b", "Qwen3 4B Instruct",
             "The smallest download. Strong at plain English and reasoning.",
             "Weaker with mixed Indian languages. Needs about 4 GB of memory.",
@@ -63,7 +78,10 @@ public static class LocalBrainCatalog
             "Understands the hardest sentences.",
             "Slower than E2B and needs about 8 GB of memory.",
             "unsloth/gemma-4-E4B-it-GGUF", "bfc15c382204943c3a8fff0c750b94ae2364d7a3", "gemma-4-E4B-it-Q4_K_M.gguf",
-            4_977_171_584, 8192, "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87"),
+            4_977_171_584, 8192, "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87")
+        {
+            Vision = new("mmproj-F16.gguf", 990_372_672, "ddf46c21d7078e95338cfc22306b19b276a29a5ad089023449dd54d4b6170a51"),
+        },
     ];
 
     public static LocalBrainModel? Find(string? id) =>
@@ -95,6 +113,18 @@ public static class LocalBrainLocations
         return file.Exists && file.Length == model.Bytes;
     }
 
+    /// <summary>Where the model's vision add-on goes (beside the model), or null if the model has none.</summary>
+    public static string? VisionFile(LocalBrainModel model, string? root = null) =>
+        model.Vision is { } v ? Path.Combine(ModelDir(model, root), v.File) : null;
+
+    /// <summary>The vision add-on is there with the pinned size.</summary>
+    public static bool IsVisionInstalled(LocalBrainModel model, string? root = null)
+    {
+        if (model.Vision is not { } v || VisionFile(model, root) is not { } path) return false;
+        var file = new FileInfo(path);
+        return file.Exists && file.Length == v.Bytes;
+    }
+
     /// <summary>Installed means the runtime and the model are both there.</summary>
     public static bool IsInstalled(LocalBrainModel model, string? root = null) => IsRuntimeInstalled(root) && IsModelInstalled(model, root);
 
@@ -119,12 +149,16 @@ public static class LocalBrainLaunch
     /// <summary>Tokens of context: room for the command prompt, the screen summary and a short reply.</summary>
     public const int ContextTokens = 4096;
 
+    /// <summary>With the vision add-on: a screenshot takes a few hundred tokens more, on top of the element table.</summary>
+    public const int VisionContextTokens = 8192;
+
     /// <summary>
     /// The arguments for llama-server. Listens on 127.0.0.1 only; no web chat page. On the GPU every layer is offloaded (-ngl 99);
     /// the CPU fallback offloads nothing and uses no GPU device at all, so a broken Vulkan driver is not touched again.
     /// The API key is not here: it is passed in the LLAMA_API_KEY environment variable, so it never shows in a process list.
     /// </summary>
-    public static IReadOnlyList<string> Arguments(string modelPath, int port, string alias, bool gpu)
+    /// <param name="mmprojPath">The vision add-on, when installed: the model can then read screenshots.</param>
+    public static IReadOnlyList<string> Arguments(string modelPath, int port, string alias, bool gpu, string? mmprojPath = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelPath);
         ArgumentOutOfRangeException.ThrowIfLessThan(port, 1);
@@ -134,13 +168,14 @@ public static class LocalBrainLaunch
             "-m", modelPath,
             "--host", "127.0.0.1",
             "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            "-c", ContextTokens.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "-c", (mmprojPath is null ? ContextTokens : VisionContextTokens).ToString(System.Globalization.CultureInfo.InvariantCulture),
             "-a", alias,
             "--no-webui",
             "--jinja",
             // MoonLeap asks for one short line; a thinking model would spend the whole reply budget on hidden thinking.
             "--reasoning", "off",
         ];
+        if (mmprojPath is not null) args.AddRange(["--mmproj", mmprojPath]);
         if (gpu) args.AddRange(["-ngl", "99"]);
         else args.AddRange(["-ngl", "0", "--device", "none"]);
         return args;

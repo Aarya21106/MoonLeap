@@ -38,7 +38,7 @@ internal static class WakeTest
         foreach (var line in spotter.Keywords.Split('\n', StringSplitOptions.RemoveEmptyEntries)) Console.WriteLine("  " + line);
         Console.WriteLine($"Audio: {audio.Length / 16000.0:F2} s");
 
-        var recorder = new WakeCommandRecorder(endSilenceSeconds: cfg.EndSilenceSeconds);
+        var recorder = new WakeCommandRecorder(endSilenceSeconds: cfg.EndSilenceSeconds) { TrustLookback = cfg.StayAwakeSeconds > 0 };
         var quiet = new WakeGate();
         long decoded = 0;
         var commands = new List<(double WokeAt, WakeCommand Command)>();
@@ -55,6 +55,9 @@ internal static class WakeTest
                 {
                     decoded += part.Length;
                     if (spotter.Feed(part) is not { Count: > 0 } found) continue;
+                    foreach (var d in found.Where(d => WakeKeywords.IsDecoy(d.Keyword))) Console.WriteLine($"  (decoy \"{d.Keyword}\" at {(i + chunk.Length) / 16000.0:F2} s, ignored)");
+                    found.RemoveAll(d => WakeKeywords.IsDecoy(d.Keyword));
+                    if (found.Count == 0) continue;
                     foreach (var d in found) Console.WriteLine($"DETECTED \"{d.Keyword}\" at {(i + chunk.Length) / 16000.0:F2} s");
                     wokeAt = (i + chunk.Length) / 16000.0;
                     recorder.Wake();

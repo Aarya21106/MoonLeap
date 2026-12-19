@@ -56,7 +56,7 @@ public static partial class DictationFormatter
         ArgumentNullException.ThrowIfNull(settings);
         return new DictationOptions(
             DictationStyles.For(settings, appProcessName), settings.RemoveFillers, settings.SpokenPunctuation,
-            settings.Snippets?.ToArray() ?? [], settings.Words?.ToArray() ?? [], continuesPrevious);
+            settings.Snippets?.ToArray() ?? [], settings.Words?.ToArray() ?? [], continuesPrevious, settings.FixCorrections);
     }
 
     public static DictationResult Format(string transcript, DictationOptions options)
@@ -75,6 +75,13 @@ public static partial class DictationFormatter
             foreach (var s in options.Snippets ?? [])
                 if (s is { Text: not null } && Normalize(s.Trigger ?? "") == key)
                     return Finish(Expand(s.Text), options);
+        }
+
+        // Changes of mind ("at 5, no, 6 pm", "Hi Sam. Scratch that. Hello Sam."), before snippets and the dictionary, so their text is never touched.
+        if (options.FixCorrections)
+        {
+            text = MoonLeap.Core.Nlu.SelfCorrection.ApplyToDictation(text);
+            if (text.Length == 0) return Empty;
         }
 
         var kept = new List<string>();

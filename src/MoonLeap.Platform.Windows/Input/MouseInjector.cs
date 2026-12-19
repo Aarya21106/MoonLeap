@@ -58,5 +58,10 @@ public static unsafe class MouseInjector
         return i;
     }
 
-    private static void Send(params INPUT[] inputs) => PInvoke.SendInput(inputs, sizeof(INPUT));
+    // Tagged with MoonLeap's marker so the hooks ignore it (see TakeoverDetector).
+    private static void Send(params INPUT[] inputs)
+    {
+        for (int i = 0; i < inputs.Length; i++) inputs[i].Anonymous.mi.dwExtraInfo = MoonLeap.Core.Agent.TakeoverDetector.InputTag;
+        PInvoke.SendInput(inputs, sizeof(INPUT));
+    }
 }

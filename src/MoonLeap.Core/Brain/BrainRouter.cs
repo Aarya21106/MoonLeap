@@ -109,7 +109,8 @@ public static class BrainRouter
         return null;
     }
 
-    private static bool IsPrivacyApp(IEnumerable<string>? privacyApps, string? foregroundApp)
+    /// <summary>Whether <paramref name="foregroundApp"/> is one of the privacy apps (Settings > Brains): no cloud brain, no screenshot.</summary>
+    public static bool IsPrivacyApp(IEnumerable<string>? privacyApps, string? foregroundApp)
     {
         var app = AppName(foregroundApp);
         if (app.Length == 0 || privacyApps is null) return false;

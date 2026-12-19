@@ -23,6 +23,30 @@ using MoonLeap.TrayHost;
 //        MoonLeap.TrayHost --ask "say hi"     ask a brain (Settings > Brains); --local / --cloud force one
 //        MoonLeap.TrayHost --import-contacts contacts.vcf [--country 91]  add phone contacts for WhatsApp
 ParentConsole.Attach(); // before any Console.WriteLine: the host has no console window of its own
+if (args.Any(a => a is "--help" or "-h" or "/?" or "-?"))
+{
+    Console.WriteLine("""
+        MoonLeap.TrayHost                       push-to-talk (Ctrl+Win), the tray host
+          --say "open chrome" [--dry]          run one typed command; --dry only shows what would happen
+          --agent "goal" [--dry|--drive|--background] [--local|--cloud] [--app name]  one agent task on the window in front
+          --agent-bench ["goal"] [--dry]       the same, then a table of the timings of each action (also logged)
+          --ask "question" [--local|--cloud]   ask a brain (Settings > Brains)
+          --screen-ask "what's on my screen" [--app name] [--speak]  one question about the window in front
+          --act "press ctrl+t" [--expect app] [--background]  run agent command lines on the window in front
+          --import-contacts file.vcf [--country 91]  add phone contacts for WhatsApp
+          --list-running                       the apps MoonLeap sees running
+          --uia-dump [--delay N | --hwnd H]    the window in front as the agent reads it
+          --explorer                           the File Explorer folder and selection in front
+          --whatsapp-tabs                      the WhatsApp Web tabs open in Chrome
+          --companion-demo                     show the Moon companion's states
+          --wake-test file.wav                 run the "Hey Moon" spotter over a WAV file
+          --help, -h, /?                       this list
+        """);
+    return;
+}
+// Every log line passes the secret scrubber (Bearer and Basic values, ?key=, sk-/gsk_/AIza keys, user:pass@ URLs, URL signatures).
+Console.SetOut(new MoonLeap.Core.Safety.LogScrubber.Writer(Console.Out));
+Console.SetError(new MoonLeap.Core.Safety.LogScrubber.Writer(Console.Error));
 var dry = args.Contains("--dry");
 if (await ElevatedHelper.RunIfHelperAsync(args) is { } helperExit) { Environment.Exit(helperExit); return; } // the one-shot administrator copy
 if (args.Contains("--explorer")) // what File Explorer reports for the folder in front and the selection (read only)
@@ -34,6 +58,8 @@ if (args.Contains("--explorer")) // what File Explorer reports for the folder in
 if (args.Contains("--companion-demo")) { await MoonLeap.Platform.Windows.Ui.CompanionDemo.RunAsync(args); return; }
 // Runs the "Hey Moon" spotter over a WAV file and prints what it detects (see WakeTest.cs).
 if (args.Contains("--wake-test")) { Environment.ExitCode = await WakeTest.RunAsync(args); return; }
+// Runs typed lines through a "Hey Moon" conversation and prints what would happen (see Host.Converse.cs). Nothing is run or typed.
+if (args.Contains("--converse-test")) { Environment.ExitCode = await MoonLeapHost.RunConverseTestAsync(args); return; }
 
 // Read-only check: which WhatsApp Web tabs MoonLeap can see in Chrome (nothing is focused or clicked).
 if (args.Contains("--whatsapp-tabs"))
@@ -52,6 +78,11 @@ if (args.Contains("--uia-dump"))
 {
     static string? After(string[] a, string flag) => Array.IndexOf(a, flag) is var i && i >= 0 && i + 1 < a.Length ? a[i + 1] : null;
     var target = long.TryParse(After(args, "--hwnd"), out var h) ? (nint)h : 0;
+    if (target != 0 && MoonLeap.Platform.Windows.Automation.UiaSnapshotReader.IsMinimized(target))
+    {
+        Console.WriteLine(MoonLeap.Platform.Windows.Apps.WindowFocuser.FocusHandle(target) ? "(the window was minimized: restored)" : "minimized: the window could not be restored, so its elements cannot be read");
+        Thread.Sleep(250);
+    }
     if (target == 0) Thread.Sleep(TimeSpan.FromSeconds(double.TryParse(After(args, "--delay"), out var d) ? d : 3));
     var snap = target == 0 ? MoonLeap.Platform.Windows.Automation.UiaSnapshotReader.CaptureForeground()
         : MoonLeap.Platform.Windows.Automation.UiaSnapshotReader.Capture(target, MoonLeap.Core.Agent.UiSnapshot.MaxElements);
@@ -76,9 +107,27 @@ if (importIndex >= 0)
 // One question to a brain (Settings > Brains): prints which brain answered, local or cloud, the time and the tokens.
 // Agent command lines run once against the window in front after 3 s: --act "press ctrl+t" --act "type \"hi\"" [--expect chrome] [--background].
 if (args.Contains("--act")) { Environment.ExitCode = await ActCli.RunAsync(args); return; }
+// Calendar and email briefing, printed: --briefing ["what's my next meeting"] [--template]
+if (args.Contains("--briefing")) { Environment.ExitCode = await BriefingRunner.RunCliAsync(args); return; }
 var askIndex = Array.IndexOf(args, "--ask");
 if (askIndex >= 0) { Environment.ExitCode = await BrainDesk.RunCliAsync(askIndex + 1 < args.Length ? args[askIndex + 1] : null, args); return; }
+// One question about the window in front, or one lesson for "how do I…": --screen-ask "what's on my screen" [--app calculator] [--speak].
+var screenAskIndex = Array.IndexOf(args, "--screen-ask");
+if (screenAskIndex >= 0)
+{
+    using var screenHost = await MoonLeapHost.CreateAsync(dry, screenAskIndex + 1 < args.Length ? args[screenAskIndex + 1] : "");
+    Environment.ExitCode = await screenHost.RunScreenAskCliAsync(args);
+    return;
+}
 // One agent task on the window in front (Phase 7): --agent "goal" [--dry|--drive|--background] [--local|--cloud] [--app name].
+// The same run with its timings printed: --agent-bench ["goal"] [--dry]  (default goal: calculate 12 times 7).
+var benchIndex = Array.IndexOf(args, "--agent-bench");
+if (benchIndex >= 0)
+{
+    using var benchHost = await MoonLeapHost.CreateAsync(dry, benchIndex + 1 < args.Length ? args[benchIndex + 1] : "");
+    Environment.ExitCode = await benchHost.RunAgentCliAsync(args, bench: true);
+    return;
+}
 var agentIndex = Array.IndexOf(args, "--agent");
 if (agentIndex >= 0)
 {

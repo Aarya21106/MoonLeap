@@ -145,7 +145,33 @@ public static class WakeKeywords
             if (lines.Length > 0) lines.Append('\n');
             lines.Append(string.Join(' ', spelled)).Append(" :").Append(boost).Append(" #").Append(threshold).Append(" @").Append(main.Replace(' ', '_'));
         }
+        // Decoys: near-misses that real speech often contains ("hey Mona"). Given their own keyword, the spotter's best path for them ends
+        // on the decoy instead of creeping over the wake threshold; the caller drops detections named <see cref="DecoyTag"/>.
+        var decoyBoost = (BoostScore(sensitivity) + DecoyExtraBoost).ToString("0.###", CultureInfo.InvariantCulture);
+        foreach (var decoy in Decoys(phrase))
+        {
+            if (Encode(decoy, pieces) is not { } spelled || !spelled.All(tokens.Contains)) continue;
+            if (lines.Length > 0) lines.Append('\n');
+            lines.Append(string.Join(' ', spelled)).Append(" :").Append(decoyBoost).Append(" #").Append(threshold).Append(" @").Append(DecoyTag);
+        }
         return lines.ToString();
+    }
+
+    /// <summary>The keyword name decoys report under; a detection with this name is not the wake phrase.</summary>
+    public const string DecoyTag = "not_wake";
+
+    /// <summary>Decoys are favoured a little more than the wake phrase, so a near-miss settles on the decoy.</summary>
+    public static double DecoyExtraBoost { get; set; } = 1.5;
+
+    /// <summary>Whether a detection is a decoy (see <see cref="BuildKeywords"/>).</summary>
+    public static bool IsDecoy(string keyword) => keyword.Replace(' ', '_') == DecoyTag;
+
+    /// <summary>Phrases that sound like "hey moon" but are not: only for the default phrase family.</summary>
+    public static IReadOnlyList<string> Decoys(string phrase)
+    {
+        var words = Words(phrase);
+        if (words.Count == 0 || words[^1] != "moon") return [];
+        return ["hey mona", "hi mona", "hey monday", "hey money", "hey mom", "hey noon"];
     }
 
     /// <summary>
@@ -173,7 +199,7 @@ public static class WakeKeywords
         var lead = words.Take(words.Count - 1).ToHashSet();
         lead.UnionWith(["hey", "hi", "hay", "a", "ok", "okay"]);
         // The wake word itself, as the recogniser may hear its tail: "moon", "moonleap", "leap", or one letter off ("boon", "noon").
-        bool IsCore(string t) => t == core || t == core + "s" || t == core + "'s" || t == core + "leap" || (core == "moon" && t == "leap")
+        bool IsCore(string t) => t == core || t == core + "s" || t == core + "'s" || t == core + "leap" || t is "moonlip" or "moonlit" or "moonleaf" or "moonlap" or "haymoon" or "heymoon" or "himoon" || (core == "moon" && t == "leap")
             || (core.Length >= 4 && Math.Abs(t.Length - core.Length) <= 1 && Distance(t, core) <= 1);
         int drop = 0;
         bool sawCore = false;

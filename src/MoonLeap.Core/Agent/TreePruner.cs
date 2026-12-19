@@ -136,7 +136,10 @@ public static class TreePruner
         }
 
         // Pass 4: reading order and numbering.
-        var ordered = ReadingOrder(keep.Select(k => k.Element).ToList());
+        // Elements of an open dialog, menu or popup come first: that is where the next step almost always is.
+        var all = keep.Select(k => k.Element).ToList();
+        var ordered = ReadingOrder(all.Where(e => e.Layer is not null).ToList());
+        ordered.AddRange(ReadingOrder(all.Where(e => e.Layer is null).ToList()));
         var result = new List<UiElement>(ordered.Count);
         for (int i = 0; i < ordered.Count; i++) result.Add(ordered[i] with { Ref = i + 1 });
         return result;
@@ -181,7 +184,7 @@ public static class TreePruner
         Math.Abs(a.X - b.X) <= 2 && Math.Abs(a.Y - b.Y) <= 2 && Math.Abs(a.Width - b.Width) <= 2 && Math.Abs(a.Height - b.Height) <= 2;
 
     private static int Score(UiElement e) =>
-        e.Focused ? 1000 : Typeable.Contains(e.Role) ? 60 : Interactive.Contains(e.Role) ? 50 : 20;
+        e.Focused ? 1000 : e.Layer is not null ? 500 : Typeable.Contains(e.Role) ? 60 : Interactive.Contains(e.Role) ? 50 : 20;
 
     /// <summary>The raw index range of the subtree around the focus (three levels up), so its neighbours survive the cap.</summary>
     private static (int Start, int End) FocusScope(IReadOnlyList<UiElement> raw, int focused)

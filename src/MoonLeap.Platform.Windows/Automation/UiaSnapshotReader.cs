@@ -5,11 +5,12 @@ using MoonLeap.Platform.Windows.Apps;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.HiDpi;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace MoonLeap.Platform.Windows.Automation;
 
 /// <summary>How one capture went: elements seen before pruning, the time it took, and whether Chrome had to be woken.</summary>
-public sealed record UiaCaptureInfo(int RawCount, double Milliseconds, bool ChromeNudged);
+public sealed record UiaCaptureInfo(int RawCount, double Milliseconds, bool ChromeNudged, bool Minimized = false);
 
 /// <summary>
 /// Reads the window in front as text (Phase 5): one UI Automation cache request fetches the whole control-view subtree with the
@@ -63,13 +64,24 @@ public static unsafe class UiaSnapshotReader
     public static UiaCaptureInfo? LastCapture { get; private set; }
 
     /// <summary>The window in front, read as text; null when there is none or UI Automation cannot read it.</summary>
-    public static UiSnapshot? CaptureForeground(int maxElements = UiSnapshot.MaxElements) =>
-        Capture((nint)PInvoke.GetForegroundWindow().Value, maxElements);
+    public static UiSnapshot? CaptureForeground(int maxElements = UiSnapshot.MaxElements) => Capture(ForegroundNotOwn(), maxElements);
+
+    // MoonLeap's own overlays are never the window to read: if one is in front, the next window down is.
+    private static nint ForegroundNotOwn()
+    {
+        var hwnd = (nint)PInvoke.GetForegroundWindow().Value;
+        for (int hops = 0; hwnd != 0 && hops < 8 && Ui.CaptureExclusion.IsOwnClass(ClassName(hwnd)); hops++)
+            hwnd = (nint)PInvoke.GetWindow((HWND)hwnd, GET_WINDOW_CMD.GW_HWNDNEXT).Value;
+        return hwnd;
+    }
+
+    /// <summary>Whether the window is minimized (its elements are then all off screen, so a read comes back empty).</summary>
+    public static bool IsMinimized(nint hwnd) => hwnd != 0 && PInvoke.IsIconic((HWND)hwnd);
 
     /// <summary>One window (need not be in front), read as text; null when UI Automation cannot read it.</summary>
     public static UiSnapshot? Capture(nint hwnd, int maxElements)
     {
-        if (hwnd == 0 || !PInvoke.IsWindow((HWND)hwnd)) return null;
+        if (hwnd == 0 || !PInvoke.IsWindow((HWND)hwnd) || Ui.CaptureExclusion.IsOwnClass(ClassName(hwnd))) return null;
         // The shared UI Automation object lives in the multithreaded apartment; a UI (STA) thread hands the work to the pool.
         if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
             return Task.Run(() => CaptureCore(hwnd, maxElements)).GetAwaiter().GetResult();
@@ -109,7 +121,7 @@ public static unsafe class UiaSnapshotReader
             var window = new UiRect(wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top);
             var elements = TreePruner.Prune(raw, maxElements, window);
             clock.Stop();
-            LastCapture = new UiaCaptureInfo(raw.Count, clock.Elapsed.TotalMilliseconds, nudged);
+            LastCapture = new UiaCaptureInfo(raw.Count, clock.Elapsed.TotalMilliseconds, nudged, PInvoke.IsIconic((HWND)hwnd));
             return new UiSnapshot(AppName(hwnd), WindowTitle(hwnd), hwnd, elements, DateTimeOffset.Now);
         }
         catch (Exception) { return null; }
@@ -157,12 +169,24 @@ public static unsafe class UiaSnapshotReader
         return same != 0;
     }
 
-    private static void Walk(nint element, int depth, WalkState walk)
+    /// <summary>"menu", "popup" (tooltips) or "dialog" for an element that opens a layer over the window; null for an ordinary one.</summary>
+    private static string? LayerOf(int controlType, int parentType, int depth) => controlType switch
+    {
+        50009 => "menu",                                   // Menu
+        50011 when parentType is 50009 or 50011 => "menu", // MenuItem whose parent is a menu (or a submenu item)
+        50022 => "popup",                                  // ToolTip
+        50032 when depth > 0 => "dialog",                  // a Window inside the window: a modal dialog or a popup window
+        _ => null,
+    };
+
+    private static void Walk(nint element, int depth, WalkState walk, string? layer = null, int parentType = 0)
     {
         var into = walk.Into;
         var ancestorRoles = walk.AncestorRoles;
         if (into.Count >= MaxRawElements) return;
         int controlType = CachedInt(element, SlotCachedControlType);
+        // Open layers (listed first, marked "in open menu"): a menu, a tooltip, a window nested in the window, and a menu item under a menu.
+        layer = LayerOf(controlType, parentType, depth) ?? layer;
         var role = TreePruner.RoleOf(controlType);
         bool offscreen = CachedInt(element, SlotCachedIsOffscreen) != 0;
         RECT r;
@@ -175,6 +199,7 @@ public static unsafe class UiaSnapshotReader
             bool password = CachedInt(element, SlotCachedIsPassword) != 0;
             // Only typing fields carry a value worth reading, and a password field's is never asked for.
             string? value = !password && role is "edit" or "combobox" ? CurrentValue(element) : null;
+            value = MoonLeap.Core.Safety.SecretRedactor.Value(name + " " + automationId, value); // card numbers, tokens, OTPs: never kept
             bool focused = false;
             if (CachedInt(element, SlotCachedHasKeyboardFocus) != 0 && !walk.FocusMatched)
             {
@@ -185,7 +210,7 @@ public static unsafe class UiaSnapshotReader
             into.Add(new UiElement(0, role, TreePruner.Clip(name), value is null ? null : TreePruner.Clip(value),
                 r.left, r.top, r.right - r.left, r.bottom - r.top,
                 CachedInt(element, SlotCachedIsEnabled) != 0, focused, password,
-                automationId, TreePruner.MakeSelector(ancestorRoles, role, automationId, name), depth));
+                automationId, TreePruner.MakeSelector(ancestorRoles, role, automationId, name), depth) { Layer = layer });
         }
         else
         {
@@ -206,7 +231,7 @@ public static unsafe class UiaSnapshotReader
             {
                 nint child;
                 if (((delegate* unmanaged[Stdcall]<nint, int, nint*, int>)Slot(children, SlotGetElement))(children, i, &child) < 0 || child == 0) continue;
-                try { Walk(child, depth + 1, walk); }
+                try { Walk(child, depth + 1, walk, layer, controlType); }
                 finally { Release(child); }
             }
             ancestorRoles.RemoveAt(ancestorRoles.Count - 1);

@@ -31,8 +31,9 @@ public sealed record DictationResult(IReadOnlyList<DictationPiece> Pieces, Dicta
 }
 
 /// <summary>Everything the formatter needs for one utterance; build it with <see cref="DictationFormatter.OptionsFor"/>.</summary>
+/// <param name="FixCorrections">Changes of mind are fixed ("at 5, no, 6 pm" is "at 6 pm"); see <see cref="MoonLeap.Core.Nlu.SelfCorrection.ApplyToDictation"/>.</param>
 /// <param name="ContinuesPrevious">True when this utterance follows one just dictated into the same box, so it is joined with a space and its first letter is left alone.</param>
 public sealed record DictationOptions(
     DictationStyle Style, bool RemoveFillers, bool SpokenPunctuation,
     IReadOnlyList<DictationSnippet> Snippets, IReadOnlyList<DictationWord> Words,
-    bool ContinuesPrevious);
+    bool ContinuesPrevious, bool FixCorrections = true);

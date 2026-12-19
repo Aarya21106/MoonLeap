@@ -57,8 +57,10 @@ public class WakeKeywordsTests
     [Fact]
     public void BuildsOneLinePerVariantUnderTheMainName()
     {
-        var lines = WakeKeywords.BuildKeywords("hey moon", Pieces, Tokens, 0.5).Split('\n');
+        var all = WakeKeywords.BuildKeywords("hey moon", Pieces, Tokens, 0.5).Split('\n');
+        var lines = all.Where(l => !l.EndsWith("@" + WakeKeywords.DecoyTag, StringComparison.Ordinal)).ToArray();
         Assert.Equal(4, lines.Length);
+        Assert.Contains(all, l => l.EndsWith("@" + WakeKeywords.DecoyTag, StringComparison.Ordinal)); // "hey mona" and friends
         Assert.Equal("▁HE Y ▁MO ON :1.5 #0.2 @hey_moon", lines[0]);
         Assert.All(lines, l => Assert.EndsWith("@hey_moon", l));
     }

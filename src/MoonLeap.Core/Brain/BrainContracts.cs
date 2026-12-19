@@ -19,7 +19,18 @@ public enum BrainTask
 }
 
 /// <summary>One chat message. Role is "system", "user" or "assistant".</summary>
-public sealed record BrainMessage(string Role, string Content);
+/// <param name="Images">Pictures sent with a user message (a screenshot for "what's on my screen"); only vision-capable models read them.</param>
+public sealed record BrainMessage(string Role, string Content, IReadOnlyList<BrainImage>? Images = null);
+
+/// <summary>An image for a vision model: PNG or JPEG bytes, already downscaled by the caller.</summary>
+public sealed record BrainImage(string MediaType, byte[] Data)
+{
+    /// <summary>The most image bytes one request may carry (all images together). Clients refuse more; callers downscale first.</summary>
+    public const int MaxBytes = 1_500_000;
+
+    /// <summary>The picture types every vision API takes.</summary>
+    public static bool IsSupportedType(string? mediaType) => mediaType is "image/jpeg" or "image/png" or "image/webp";
+}
 
 /// <param name="Think">Let a reasoning model think before it answers. Off for short replies: a local model such as Gemma would otherwise
 /// spend the whole token budget thinking and reply with nothing.</param>
@@ -31,7 +42,7 @@ public sealed record BrainReply(string Text, int InputTokens, int OutputTokens, 
 /// <summary>Why a brain call failed, in a form the router can act on (try the next brain, or stop).</summary>
 public enum BrainFailure { NotConfigured, Unreachable, Unauthorized, RateLimited, BadResponse, Timeout, Refused }
 
-public sealed class BrainException(BrainFailure failure, string message, Exception? inner = null) : Exception(message, inner)
+public sealed class BrainException(BrainFailure failure, string message, Exception? inner = null) : Exception(MoonLeap.Core.Safety.LogScrubber.Scrub(message), inner)
 {
     public BrainFailure Failure { get; } = failure;
 }

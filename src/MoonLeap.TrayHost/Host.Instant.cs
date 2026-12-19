@@ -18,6 +18,26 @@ internal sealed partial class MoonLeapHost
     InstantIntent? lastInstant;
     DateTime lastInstantAt = DateTime.MinValue;
 
+    // The window in front when the words were heard (hotkey pressed, wake word, or the typed line): an instant command acts on that one, or on nothing.
+    long heardWindow, heardTicks;
+    static readonly long HeardFreshMs = 20_000;
+
+    /// <summary>Remembers the window in front now: where the command being spoken will land.</summary>
+    void NoteHeard()
+    {
+        var window = DictationTyper.Foreground();
+        if (window == 0) return;
+        Volatile.Write(ref heardWindow, (long)window);
+        Volatile.Write(ref heardTicks, Environment.TickCount64);
+    }
+
+    /// <summary>The window noted when the words were heard (once), or the one in front when nothing fresh was noted.</summary>
+    nint TakeHeardWindow()
+    {
+        var noted = (nint)Interlocked.Exchange(ref heardWindow, 0);
+        return noted != 0 && Environment.TickCount64 - Volatile.Read(ref heardTicks) <= HeardFreshMs ? noted : DictationTyper.Foreground();
+    }
+
     /// <summary>"again" repeats the last instant command only this soon after it.</summary>
     static readonly TimeSpan RepeatWindow = TimeSpan.FromSeconds(60);
 
@@ -69,10 +89,20 @@ internal sealed partial class MoonLeapHost
             return true;
         }
 
+        // The window the words were heard in: checked here, and again by the actor right before the keys go out.
+        var target = TakeHeardWindow();
+        if (target != 0 && DictationTyper.Foreground() != target)
+        {
+            Console.WriteLine($"  Not done: the window in front changed since you spoke ({instant.Label}).");
+            notch.Show(NotchKind.Warning, "Window changed", "Say it again");
+            return true;
+        }
+        var heard = target == 0 ? null : new UiSnapshot(app, "", target, [], DateTimeOffset.Now);
+
         var timer = Stopwatch.StartNew();
         foreach (var step in instant.Steps)
         {
-            var result = await instantActor.ExecuteAsync(step, null, origin, ActMode.Drive, CancellationToken.None);
+            var result = await instantActor.ExecuteAsync(step, heard, origin, ActMode.Drive, CancellationToken.None);
             if (result.Status == ActStatus.NeedsConfirmation)
             {
                 if (!await AskAsync($"{result.Detail} Go ahead?"))
@@ -81,7 +111,7 @@ internal sealed partial class MoonLeapHost
                     notch.Show(NotchKind.Warning, "Not done", instant.Label);
                     return true;
                 }
-                result = await instantActor.ExecuteConfirmedAsync(step, null, origin, ActMode.Drive, CancellationToken.None);
+                result = await instantActor.ExecuteConfirmedAsync(step, heard, origin, ActMode.Drive, CancellationToken.None);
             }
             if (result.Status != ActStatus.Done)
             {

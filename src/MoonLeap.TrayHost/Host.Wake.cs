@@ -10,7 +10,9 @@ using MoonLeap.Speech;
 namespace MoonLeap.TrayHost;
 
 // "Hey Moon": an on-device keyword spotter listens for the wake phrase; then MoonLeap listens like Ctrl+Win until the user stops talking,
-// and the command takes the same path as a push-to-talk recording. No audio leaves the PC and none is kept before the phrase.
+// and the command takes the same path as a push-to-talk recording. The phrase is spotted on this PC and no audio before it is kept or sent;
+// the command after it goes to the selected speech engine, which is Groq (off this PC) when Cloud speech is on. Wake commands run as
+// ActionOrigin.Wake: an open microphone can hear a TV or another person, so typing into terminals and system keys are asked first.
 internal sealed partial class MoonLeapHost
 {
     WakeWordListener? wake;
@@ -35,6 +37,7 @@ internal sealed partial class MoonLeapHost
         if (!want)
         {
             if (wake?.IsListening == true) Console.WriteLine("Hey Moon: off");
+            EndConversation("Hey Moon switched off");
             wake?.Stop(); // a command being recorded comes back as cancelled, and is closed in WakeCommandsAsync
             if (w.Enabled && cfg.General.Enabled && modelDir is null)
             {
@@ -50,7 +53,7 @@ internal sealed partial class MoonLeapHost
             wakeMic = new WaveInCapture();
             wake = new WakeWordListener(wakeMic, WakeBusy);
             wake.Woke += OnWoke;
-            wake.Level += level => { if (Volatile.Read(ref wakeRecording) == 1) notch.SetLevel(level); };
+            wake.Level += level => { if (Volatile.Read(ref wakeRecording) == 1 || followUpOpen) notch.SetLevel(level); };
             wake.Failed += message =>
             {
                 Console.WriteLine($"  Hey Moon stopped: {message}");
@@ -58,6 +61,7 @@ internal sealed partial class MoonLeapHost
             };
             _ = WakeCommandsAsync(cts.Token);
         }
+        wake.TrustLookback = w.StayAwakeSeconds > 0; // a fast "hey moon pause" is kept; a bare "hey moon" just leads to a follow-up
         bool wasListening = wake.IsListening;
         try { wake.Start(modelDir!, w.Phrase, w.Sensitivity, w.EndSilenceSeconds); }
         catch (Exception ex) { WakeProblem("the microphone could not be opened: " + ex.Message); return; }
@@ -82,9 +86,13 @@ internal sealed partial class MoonLeapHost
         if (WakeBusy()) { wake?.CancelCommand(); return; } // a press beat it by a hair; the cancelled recording is skipped below
         Interlocked.Increment(ref voiceInFlight);
         Interlocked.Exchange(ref wakeRecording, 1);
+        NoteHeard();
         HoldTrim();
         _ = recognizer.Prepare().ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); // loads while the command is spoken
         EndPreviewLine();
+        var stay = Cfg().WakeWord.StayAwakeSeconds;
+        converse.StayAwake = TimeSpan.FromSeconds(stay);
+        if (stay > 0) converse.Wake(Now());
         Console.WriteLine($"HEY MOON (\"{detection.Keyword}\") LISTENING");
         notch.StartListening();
         notch.Show(NotchKind.Listening, "Listening…");
@@ -97,19 +105,22 @@ internal sealed partial class MoonLeapHost
         {
             await foreach (var command in wake!.Commands.ReadAllAsync(ct))
             {
+                if (command.FollowUp) { await FollowUpAsync(command, ct); continue; }
                 if (Interlocked.Exchange(ref wakeRecording, 0) == 0) continue; // cancelled meanwhile (paused, switched off)
                 try
                 {
-                    if (command.End is WakeRecordEnd.Cancelled) { notch.CancelListening(); continue; }
+                    if (command.End is WakeRecordEnd.Cancelled) { EndConversation("cancelled"); notch.CancelListening(); continue; }
                     if (!command.HeardSpeech)
                     {
                         Console.WriteLine("  (Hey Moon: nothing said after it)");
+                        EndConversation(null);
                         notch.CancelListening();
                         notch.Show(NotchKind.Idle);
                         continue;
                     }
                     notch.StopListening("Understanding");
-                    var heard = new Utterance(command.Samples, 0, command.Peak, Stopwatch.GetTimestamp()) { Tag = WakeTag.Instance };
+                    var heard = new Utterance(command.Samples, 0, command.Peak, Stopwatch.GetTimestamp())
+                        { Tag = converse.IsActive ? new ConverseTag() : WakeTag.Instance };
                     await HearAsync(heard);
                 }
                 catch (Exception ex)
@@ -119,16 +130,48 @@ internal sealed partial class MoonLeapHost
                 }
                 finally
                 {
-                    if (Interlocked.Decrement(ref voiceInFlight) == 0) TrimSoon();
+                    if (Interlocked.Decrement(ref voiceInFlight) == 0 && !converse.IsActive) TrimSoon();
                     SettleIfIdle();
                 }
+                if (converse.IsActive) { await SettleTurnAsync(ct); ArmFollowUp(); }
             }
         }
         catch (OperationCanceledException) { }
     }
 
+    /// <summary>A follow-up recording in a conversation ended: nothing said (back to sleep), cancelled, or words to route.</summary>
+    async Task FollowUpAsync(WakeCommand command, CancellationToken ct)
+    {
+        followUpOpen = false;
+        if (command.End is WakeRecordEnd.Cancelled || !command.HeardSpeech || !converse.IsActive)
+        {
+            notch.CancelListening();
+            if (command.End is not WakeRecordEnd.Cancelled && converse.IsActive) notch.Show(NotchKind.Idle, "Going to sleep", "Say \"Hey Moon\" to wake me");
+            EndConversation(command.End is WakeRecordEnd.Cancelled ? "cancelled" : "quiet");
+            return;
+        }
+        Interlocked.Increment(ref voiceInFlight);
+        try
+        {
+            notch.StopListening("Understanding");
+            await HearAsync(new Utterance(command.Samples, 0, command.Peak, Stopwatch.GetTimestamp()) { Tag = new ConverseTag() });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"  error: {ex.Message}");
+            notch.Show(NotchKind.Error, "Couldn't hear that", NotchPolicy.TailForDisplay(ex.Message, 44));
+        }
+        finally
+        {
+            Interlocked.Decrement(ref voiceInFlight);
+            SettleIfIdle();
+        }
+        if (converse.IsActive) { await SettleTurnAsync(ct); ArmFollowUp(); }
+        else if (Volatile.Read(ref voiceInFlight) == 0) TrimSoon();
+    }
+
     /// <summary>Marks a recording that began with "Hey Moon", so its transcript is cleaned of the phrase before it is routed.</summary>
-    sealed class WakeTag
+    class WakeTag
     {
         public static readonly WakeTag Instance = new();
     }

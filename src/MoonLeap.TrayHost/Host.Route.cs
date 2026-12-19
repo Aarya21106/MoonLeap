@@ -37,6 +37,17 @@ internal sealed partial class MoonLeapHost
 
         if (NameSearchPending() && await TryTypeSearchNameAsync(transcript)) return;
 
+        // The user's own rules (Host.Rules.cs): making, listing, deleting, and their phrases. Before the screen and the list splitter,
+        // which would read "what rules do I have" as a screen question and split "open chatgpt, claude and gemini".
+        if (await TryRulesAsync(transcript)) return;
+
+        // "what's on my calendar today", "any important mails" (Host.Briefing.cs): read-only, strict match.
+        if (await TryBriefingAsync(transcript)) return;
+
+        // "what's on my screen", "which button saves", "how do I turn on bluetooth" (Host.Screen.cs): before the parser, which would
+        // read "read this" as "open this".
+        if (await TryScreenAsync(transcript)) return;
+
         // "Open Notepad then force close Notepad": each piece runs in turn, as if said one after the other.
         if (CommandSequence.Split(transcript) is { Count: > 1 } steps)
         {
@@ -150,7 +161,7 @@ internal sealed partial class MoonLeapHost
                 await PlayMusicAsync(play, transcript);
                 break;
 
-            case DictateIntent when origin != MoonLeap.Core.Safety.ActionOrigin.Reflex:
+            case DictateIntent when MoonLeap.Core.Safety.SafetyGate.IsUntrusted(origin):
                 Console.WriteLine("  Refused: a brain's rewrite may not type text; say \"type …\" yourself.");
                 break;
 
@@ -161,6 +172,12 @@ internal sealed partial class MoonLeapHost
                     notch.Show(NotchKind.Warning, "Dictation is off", "Turn it on in Settings > Dictation");
                     break;
                 }
+                // After "Hey Moon" (an open microphone) typing into a terminal is asked first: the words would be a command line.
+                if (origin == MoonLeap.Core.Safety.ActionOrigin.Wake
+                    && MoonLeap.Core.Safety.SafetyGate.IsConsoleTarget(new(MoonLeap.Core.Safety.ActionKind.TypeText,
+                        MoonLeap.Platform.Windows.Input.KeyboardInjector.ForegroundProcessName() ?? "window", dictate.Text, origin))
+                    && !await AskAsync("Type that into the terminal?", keyOnly: true))
+                    break;
                 // MoonLeap never takes the focus, so the window in front is the one the user was in when they spoke.
                 await DictateAsync(dictate.Text, MoonLeap.Platform.Windows.Input.DictationTyper.Foreground(), MoonLeap.Platform.Windows.Input.KeyboardInjector.ForegroundProcessName());
                 break;
@@ -180,8 +197,52 @@ internal sealed partial class MoonLeapHost
                 notch.Show(NotchKind.Success, "Desktop", "Say it again to bring the windows back");
                 break;
 
+            // "open youtube" with no YouTube app: the website instead of "not found".
+            case AppIntent app when EverydayIntents.SiteFor(app.Command) is { } site
+                && CommandInterpreter.Interpret(app.Command, catalog.Apps, RunningAll, PriorOrNull()).Kind != InterpretationKind.Execute:
+                OpenSite(site.Name, site.Url);
+                break;
+
             case AppIntent:
                 await HandleAppAsync(transcript);
+                break;
+
+            // Natural speech (Nlu/SelfCorrection.cs, Nlu/EverydayIntents.cs).
+            case CancelIntent:
+                Console.WriteLine("  -> cancelled: the words took themselves back");
+                notch.Show(NotchKind.Success, "Cancelled");
+                break;
+
+            case OpenSiteIntent openSite:
+                OpenSite(openSite.Name, openSite.Url);
+                break;
+
+            case SiteSearchIntent siteSearch:
+                Console.WriteLine($"  -> search {siteSearch.Site} for \"{siteSearch.Query}\"");
+                OpenSite($"{siteSearch.Site}: {siteSearch.Query}", siteSearch.Url);
+                break;
+
+            case TimeIntent time:
+                var now = DateTime.Now;
+                var said = time.Date ? now.ToString("dddd, d MMMM yyyy") : now.ToString("h:mm tt");
+                Console.WriteLine($"  -> {(time.Date ? "date" : "time")}: {said}");
+                notch.Show(NotchKind.Success, time.Date ? "Today" : "The time", said);
+                break;
+
+            case VolumeSetIntent volume:
+                Console.WriteLine($"  -> volume to {volume.Percent}%");
+                if (dry) break;
+                // Each volume key is 2%: all the way down, then up to the level asked for.
+                await Task.Run(() =>
+                {
+                    for (int i = 0; i < 50; i++) KeyboardInjector.Media(MediaKey.VolumeDown);
+                    for (int i = 0; i < (volume.Percent + 1) / 2; i++) KeyboardInjector.Media(MediaKey.VolumeUp);
+                });
+                notch.Show(NotchKind.Success, "Volume", $"{volume.Percent}%");
+                break;
+
+            case PowerIntent power:
+                await PowerAsync(power);
                 break;
 
             default:
@@ -192,6 +253,41 @@ internal sealed partial class MoonLeapHost
                 notch.Show(NotchKind.Warning, shown.Length == 0 ? "Didn't catch that" : "Not a command I know", NotchPolicy.TailForDisplay(shown, 40));
                 break;
         }
+    }
+
+    /// <summary>A website in Chrome, or the default browser without Chrome. Only https addresses.</summary>
+    void OpenSite(string name, string url)
+    {
+        if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) url = "https://" + url[7..];
+        Console.WriteLine($"  -> open {url}");
+        if (dry) return;
+        try { ChromeSearch.OpenUrl(url); notch.Show(NotchKind.Success, "Opened", NotchPolicy.TailForDisplay(name, 40)); }
+        catch (Exception ex) { Console.WriteLine($"  could not open {url}: {ex.Message}"); notch.Show(NotchKind.Error, "Couldn't open that", NotchPolicy.TailForDisplay(name, 40)); }
+    }
+
+    /// <summary>Lock, sleep, shut down, restart or sign out. All but lock ask first, and a brain's rewrite can never ask for them.</summary>
+    async Task PowerAsync(PowerIntent power)
+    {
+        if (origin != MoonLeap.Core.Safety.ActionOrigin.Reflex) { Console.WriteLine("  Refused: only your own words can lock or power off the PC."); return; }
+        var (what, file, args) = power.Action switch
+        {
+            PowerAction.Lock => ("Lock the PC", "rundll32.exe", "user32.dll,LockWorkStation"),
+            PowerAction.Sleep => ("Put the PC to sleep", "rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0"),
+            PowerAction.ShutDown => ("Shut down the PC", "shutdown.exe", "/s /t 0"),
+            PowerAction.Restart => ("Restart the PC", "shutdown.exe", "/r /t 0"),
+            _ => ("Sign out of Windows", "shutdown.exe", "/l"),
+        };
+        Console.WriteLine($"  -> {what}");
+        if (power.NeedsConfirmation && !await AskAsync($"{what}? Unsaved work may be lost."))
+        {
+            Console.WriteLine("  Not done: you said no.");
+            notch.Show(NotchKind.Warning, "Not done", what);
+            return;
+        }
+        if (dry) return;
+        notch.Show(NotchKind.Success, what);
+        try { Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true })?.Dispose(); }
+        catch (Exception ex) { Console.WriteLine($"  could not: {ex.Message}"); notch.Show(NotchKind.Error, "Couldn't do that", what); }
     }
 
     /// <summary>A command the user switched off in Settings: say so instead of silently doing nothing.</summary>
@@ -210,16 +306,22 @@ internal sealed partial class MoonLeapHost
     };
 
     /// <summary>Queues a command behind the ones already running or waiting.</summary>
-    void EnqueueCommand(string text)
+    void EnqueueCommand(string text, bool wake = false)
     {
         Interlocked.Increment(ref commandsInFlight);
-        commands.Writer.TryWrite(text);
+        lock (commandWake) { commandWake.Enqueue(wake); commands.Writer.TryWrite(text); }
     }
+
+    /// <summary>Whether each queued command came after "Hey Moon" (in the same order as <c>commands</c>); such commands run as <see cref="MoonLeap.Core.Safety.ActionOrigin.Wake"/>.</summary>
+    readonly Queue<bool> commandWake = new();
 
     async Task RunCommandsAsync(CancellationToken ct)
     {
         await foreach (var text in commands.Reader.ReadAllAsync(ct))
         {
+            bool wake;
+            lock (commandWake) wake = commandWake.Count > 0 && commandWake.Dequeue();
+            origin = wake ? MoonLeap.Core.Safety.ActionOrigin.Wake : MoonLeap.Core.Safety.ActionOrigin.Reflex;
             try { await HandleAsync(text); }
             catch (Exception ex)
             {
@@ -228,6 +330,7 @@ internal sealed partial class MoonLeapHost
             }
             finally
             {
+                origin = MoonLeap.Core.Safety.ActionOrigin.Reflex;
                 Interlocked.Decrement(ref commandsInFlight);
                 SettleIfIdle();
             }

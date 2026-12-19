@@ -23,6 +23,9 @@ public static class WindowFocuser
         return FocusResult.Blocked;
     }
 
+    /// <summary>Brings one window (by handle) to the front, restoring it if minimised; true only when it is in front afterwards.</summary>
+    public static bool FocusHandle(nint hwnd) => FocusWindow((HWND)hwnd);
+
     /// <summary>True only when the window is in front afterwards: SetForegroundWindow's own result says the call was accepted, not that focus moved.</summary>
     internal static bool FocusWindow(HWND target)
     {

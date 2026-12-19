@@ -26,6 +26,9 @@ public sealed class BrainModelItem(LocalBrainModel info) : INotifyPropertyChange
     public string Benefits => Info.Benefits;
     public string DownloadText => $"{Info.Bytes / 1e9:0.0} GB";
     public string RamText => $"{Info.RamMb / 1024.0:0} GB";
+    /// <summary>The optional image reader row under the card; null for a model without one.</summary>
+    public BrainVisionItem? Vision { get; } = info.Vision is { } v ? new BrainVisionItem(info, v) : null;
+    public bool HasVision => Vision is not null;
 
     public bool Installed { get => _installed; private set { if (Set(ref _installed, value)) RaiseState(); } }
     /// <summary>The model the built-in brain runs (Brains.BuiltInModel), whether or not it is installed yet.</summary>
@@ -49,6 +52,7 @@ public sealed class BrainModelItem(LocalBrainModel info) : INotifyPropertyChange
     {
         Installed = installed;
         Active = active;
+        Vision?.Refresh(installed);
     }
 
     public void ShowProgress(string message, double percent, bool indeterminate)

@@ -5,6 +5,7 @@ using MoonLeap.Core.Audio;
 using MoonLeap.Core.Input;
 using MoonLeap.Core.Models;
 using MoonLeap.Core.Nlu;
+using MoonLeap.Core.Safety;
 using MoonLeap.Core.Settings;
 using MoonLeap.Core.Ui;
 using MoonLeap.Platform.Windows.Apps;
@@ -21,8 +22,14 @@ namespace MoonLeap.TrayHost;
 // Questions and dictation: yes/no by voice or Y / N, corrections, and waiting for message text.
 internal sealed partial class MoonLeapHost
 {
-    /// <summary>Asks a yes/no question. Answer by voice ("yes", "no"), or press Y / N (Esc = no). No answer in 20 s counts as no.</summary>
-    async Task<bool> AskAsync(string question, bool sticky = false, bool correctable = false)
+    /// <summary>The open question takes Y from the keyboard only: a spoken "yes" does not count (a "no" still does).</summary>
+    bool pendingKeyOnly;
+
+    /// <summary>
+    /// Asks a yes/no question. Answer by voice ("yes", "no"), or press Y / N (Esc = no). No answer in 20 s counts as no.
+    /// <paramref name="keyOnly"/>: an agent's system shortcut or open; only a deliberate Y key says yes.
+    /// </summary>
+    async Task<bool> AskAsync(string question, bool sticky = false, bool correctable = false, bool keyOnly = false, CountdownConfirm? countdown = null)
     {
         // Decided by mode, not by console state: the installed host is a Windows program with no console, so its input counts as
         // "redirected", yet push-to-talk questions are answered by voice or the Y / N hook below.
@@ -36,10 +43,14 @@ internal sealed partial class MoonLeapHost
         }
 
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (pendingLock) { pendingAnswer?.TrySetResult(false); pendingAnswer = answer; pendingSticky = sticky; pendingCorrectable = correctable; pendingCorrection = null; questionSuperseded = false; }
-        Console.WriteLine($"  ? {question}  Say yes or no (or press Y / N)");
-        bool byVoice = Cfg().Commands.VoiceAnswers;
-        notch.Ask(char.ToUpperInvariant(question[0]) + question[1..], byVoice ? "Say yes or no, or press Y / N" : "Press Y or N");
+        lock (pendingLock) { pendingAnswer?.TrySetResult(false); pendingAnswer = answer; pendingSticky = sticky; pendingCorrectable = correctable; pendingCorrection = null; questionSuperseded = false; pendingKeyOnly = keyOnly; }
+        Console.WriteLine(keyOnly ? $"  ? {question}  Press Y / N" : $"  ? {question}  Say yes or no (or press Y / N)");
+        bool byVoice = Cfg().Commands.VoiceAnswers && !keyOnly;
+        // An agent's countdown: Y is Now, N or Esc is Cancel; running out means no for sending, paying, deleting or credentials.
+        var hint = byVoice ? "Say yes or no, or press Y / N" : "Press Y or N";
+        if (countdown is not null)
+            hint = $"Y = Now, N = Cancel · {(countdown.TimeoutAnswer ? "goes ahead" : "cancels")} in {countdown.Duration.TotalSeconds:0} s";
+        notch.Ask(char.ToUpperInvariant(question[0]) + question[1..], hint);
         if (byVoice) recorder?.HoldWarm(true); // microphone ready, so even a very quick "yes" is caught whole
 
         answerHook?.CaptureAnswers(yes => answer.TrySetResult(yes));
@@ -61,11 +72,21 @@ internal sealed partial class MoonLeapHost
             }
         });
 
-        bool answered = await RepliedInTimeAsync(answer.Task, sticky ? Math.Max(45, Cfg().Commands.AnswerTimeoutSeconds) : Cfg().Commands.AnswerTimeoutSeconds);
+        int seconds = countdown is not null ? (int)Math.Ceiling(countdown.Duration.TotalSeconds)
+            : sticky ? Math.Max(45, Cfg().Commands.AnswerTimeoutSeconds) : Cfg().Commands.AnswerTimeoutSeconds;
+        bool answered = await RepliedInTimeAsync(answer.Task, seconds);
         bool yes = answered && answer.Task.Result;
+        if (countdown is not null)
+        {
+            if (answered) countdown.Respond(yes, byKey: true); // the hook and the console only pass a yes that the mode allows
+            else countdown.Tick(countdown.Duration);
+            yes = countdown.Answer == true;
+            answered = true;
+            if (countdown.State == CountdownState.TimedOut) Console.WriteLine($"  (countdown over: {(yes ? "going ahead" : "cancelled")})");
+        }
         answer.TrySetResult(false); // timed out or answered: stop the key reader
         answerHook?.CaptureAnswers(null);
-        lock (pendingLock) { if (pendingAnswer == answer) { pendingAnswer = null; pendingSticky = false; pendingCorrectable = false; } }
+        lock (pendingLock) { if (pendingAnswer == answer) { pendingAnswer = null; pendingSticky = false; pendingCorrectable = false; pendingKeyOnly = false; } }
         notch.EndQuestion();
         if (byVoice) recorder?.HoldWarm(false);
         if (!answered)
@@ -149,9 +170,21 @@ internal sealed partial class MoonLeapHost
     /// <summary>If a question is waiting and the utterance is a yes/no, answer it. A different command cancels the question.</summary>
     bool HandledAsAnswer(string text)
     {
-        TaskCompletionSource<bool>? waiting; bool sticky, correctable;
-        lock (pendingLock) { waiting = pendingAnswer; sticky = pendingSticky; correctable = pendingCorrectable; }
+        TaskCompletionSource<bool>? waiting; bool sticky, correctable, keyOnly;
+        lock (pendingLock) { waiting = pendingAnswer; sticky = pendingSticky; correctable = pendingCorrectable; keyOnly = pendingKeyOnly; }
         if (waiting is null) return false;
+        if (keyOnly && !string.IsNullOrWhiteSpace(text))
+        {
+            // Only the key says yes here; a spoken "no" (or anything else) cancels.
+            if (ConfirmationParser.Parse(text) == Answer.Yes)
+            {
+                Console.WriteLine("  (this one needs the Y key)");
+                notch.Remind("Press Y to go ahead, N to stop");
+                return true;
+            }
+            waiting.TrySetResult(false);
+            return true;
+        }
         bool byVoice = Cfg().Commands.VoiceAnswers;
 
         // Silence or a cough is not an answer and not a new command: keep the question open, and put it back on screen.

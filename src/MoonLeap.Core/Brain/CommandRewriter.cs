@@ -38,20 +38,25 @@ public static partial class CommandRewriter
         + "- type <text> = type see you at 5\n"
         + "- open <folder> = open downloads\n"
         + "- open <Windows setting> settings = open bluetooth settings\n"
+        + "- new tab, close tab, scroll down, go back, select all, copy, paste, undo, refresh, zoom in = scroll down\n"
         + "Rules: reply with exactly one line in this language, or the single word NONE if the request is not one of these or is unclear. "
+        + "If the user corrects themselves (no, sorry, actually, I mean), use only the last version; if they take it back, reply NONE. "
         + "Never invent contact names, apps or songs that are not in the sentence. Translate broken English, slang, Tamil and Tanglish into this language, "
         + "keeping message text in the user's own words: \"spotify la believer podu\" -> play Believer on spotify; "
         + "\"amma ku whatsapp la message anuppu naan late ah varen\" -> message amma on WhatsApp saying naan late ah varen. "
+        + "The app in front is context only, for this/it/here; never as the app to open or play on: "
+        + "\"get the calculator up\" -> open calculator; \"throw on some taylor swift\" -> play taylor swift on spotify. "
+        + "Statements, the past, small talk (\"the song was nice\") -> NONE. "
         + "Never output anything that force closes, kills, deletes, ends a task, shuts down or restarts: reply NONE.";
 
     private static readonly IReadOnlyList<string> Stop = ["\n"];
 
     /// <summary>The request to send: the fixed system prompt, then the sentence and the app in front on one line each.</summary>
     /// <summary>
-    /// False for a sentence that says not to do something ("don't open chrome", "no need to call him", Tamil "venam"): a small model
+    /// False for a sentence that says not to do something, or that takes itself back ("no no no", "message Mom, no wait"), or is talk (a question, the past, someone else: see Talk) ("don't open chrome", "no need to call him", Tamil "venam"): a small model
     /// tends to turn those into the opposite command, so they are never sent.
     /// </summary>
-    public static bool WorthAsking(string transcript) => !Negation().IsMatch(transcript);
+    public static bool WorthAsking(string transcript) => !Negation().IsMatch(transcript) && !MoonLeap.Core.Nlu.SelfCorrection.Cancels(transcript) && !MoonLeap.Core.Nlu.Talk.IsTalk(transcript);
 
     [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:don'?t|dont|do\s+not|never|not|no\s+need|nope|cancel|venam|vendam|vena|vendaam|venaam)\b",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
@@ -61,7 +66,7 @@ public static partial class CommandRewriter
     {
         var sentence = OneLine(transcript, MaxSentenceLength);
         var app = OneLine(foregroundApp, MaxAppLength);
-        var user = $"Sentence: {sentence}\nApp in front: {(app.Length > 0 ? app : "unknown")}";
+        var user = $"Sentence: {sentence}\nApp in front (only for this/it/here): {(app.Length > 0 ? app : "unknown")}";
         return new BrainRequest([new BrainMessage("system", SystemPrompt), new BrainMessage("user", user)], MaxTokens: 40, Temperature: 0, Stop: Stop);
     }
 
@@ -121,7 +126,7 @@ public static partial class CommandRewriter
     [GeneratedRegex(@"^```[\w+-]*[ \t]*\r?\n", RegexOptions.CultureInvariant)]
     private static partial Regex OpeningFence();
 
-    [GeneratedRegex(@"^(?:open|close|quit|minimi[sz]e|maximi[sz]e|restore|go|show|switch|move|search|google|message|send|call|video|play|pause|resume|next|previous|skip|volume|turn|mute|unmute|type)\b",
+    [GeneratedRegex(@"^(?:open|close|quit|minimi[sz]e|maximi[sz]e|restore|go|show|switch|move|search|google|message|send|call|video|play|pause|resume|next|previous|skip|volume|turn|mute|unmute|type|new|scroll|select|copy|paste|undo|redo|refresh|reload|zoom|press|swipe|save|page|back|forward)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CommandStart();
 

@@ -45,6 +45,25 @@ public sealed partial class SettingsViewModel
         set => Set(_s.WakeWord.EndSilenceSeconds, Math.Round(Math.Clamp(value, 0.5, 3.0), 1), v => _s.WakeWord.EndSilenceSeconds = v);
     }
 
+    /// <summary>Conversation: seconds of quiet before Moon goes back to sleep (0 = one command per "Hey Moon").</summary>
+    public double WakeStayAwakeSeconds
+    {
+        get => _s.WakeWord.StayAwakeSeconds;
+        set
+        {
+            var v = (int)Math.Round(value);
+            v = v <= 0 ? 0 : Math.Clamp(v, 5, 120);
+            Set(_s.WakeWord.StayAwakeSeconds, v, x => _s.WakeWord.StayAwakeSeconds = x);
+        }
+    }
+
+    /// <summary>Conversation: read replies aloud with the Windows voice.</summary>
+    public bool WakeSpokenReplies
+    {
+        get => _s.WakeWord.SpokenReplies;
+        set => Set(_s.WakeWord.SpokenReplies, value, v => _s.WakeWord.SpokenReplies = v);
+    }
+
     public string WakeStatus => WakeModel.Busy ? WakeModel.Status
         : !WakeModel.Installed ? (WakeModel.HasMessage ? WakeModel.Status : "Needs a 17 MB download")
         : _s.WakeWord.Enabled ? (_s.General.Enabled ? "Listening for “Hey Moon”" : "Off while MoonLeap is paused") : "Installed";

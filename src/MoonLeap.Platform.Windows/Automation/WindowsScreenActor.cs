@@ -15,23 +15,32 @@ namespace MoonLeap.Platform.Windows.Automation;
 /// asked the user (<see cref="ExecuteConfirmedAsync"/>). An element is found again in the live tree before it is used; one that moved
 /// or changed its name is StaleTarget. MoonLeap never takes the focus, so the window in front is the one the user meant.
 /// </summary>
-public sealed class WindowsScreenActor : IScreenActor
+public sealed class WindowsScreenActor : IConfirmingScreenActor
 {
     /// <summary>How long a shortcut that moves the focus (Ctrl+T, Ctrl+L, Ctrl+F) may take before typing gives up.</summary>
     private static readonly TimeSpan FocusWait = TimeSpan.FromMilliseconds(700);
     /// <summary>Push-to-talk's Ctrl+Win may still be held when a command arrives: Ctrl+T would become Win+Ctrl+T.</summary>
-    private static readonly TimeSpan ModifierWait = TimeSpan.FromMilliseconds(1500);
+    private static readonly TimeSpan ModifierWait = TimeSpan.FromMilliseconds(600);
+
+    /// <summary>What this actor typed since its last Enter, so the gate judges a split command whole (see <see cref="TypedLineTracker"/>).</summary>
+    public TypedLineTracker Line { get; } = new();
+
+    /// <summary>An optional brain risk decider for mutating agent actions (2.5 s cap, then the offline heuristic). Null: heuristic only.</summary>
+    public IRiskDecider? RiskDecider { get; init; }
+
+    // The actor whose command is running on this thread (Act runs synchronously inside one Task.Run).
+    [ThreadStatic] private static WindowsScreenActor? current;
 
     public Task<UiSnapshot?> PerceiveAsync(CancellationToken ct) => Task.Run(() => UiaSnapshotReader.CaptureForeground(), ct);
 
     public Task<ActResult> ExecuteAsync(AgentCommand command, UiSnapshot? snapshot, ActionOrigin origin, ActMode mode, CancellationToken ct) =>
-        RunAsync(command, snapshot, origin, mode, confirmed: false, ct);
+        RunAsync(this, command, snapshot, origin, mode, confirmed: false, ct);
 
     /// <summary>The same, after the user said yes to the gate's question: Confirm now goes ahead (Deny is still refused).</summary>
     public Task<ActResult> ExecuteConfirmedAsync(AgentCommand command, UiSnapshot? snapshot, ActionOrigin origin, ActMode mode, CancellationToken ct) =>
-        RunAsync(command, snapshot, origin, mode, confirmed: true, ct);
+        RunAsync(this, command, snapshot, origin, mode, confirmed: true, ct);
 
-    private static async Task<ActResult> RunAsync(AgentCommand command, UiSnapshot? snapshot, ActionOrigin origin, ActMode mode, bool confirmed, CancellationToken ct)
+    private static async Task<ActResult> RunAsync(WindowsScreenActor self, AgentCommand command, UiSnapshot? snapshot, ActionOrigin origin, ActMode mode, bool confirmed, CancellationToken ct)
     {
         if (ct.IsCancellationRequested) return new ActResult(ActStatus.Cancelled, "cancelled");
         switch (command)
@@ -55,7 +64,12 @@ public sealed class WindowsScreenActor : IScreenActor
         }
         try
         {
-            return await Task.Run(() => WithPhysicalPixels(() => Act(command, snapshot, origin, mode, confirmed, ct)), ct);
+            return await Task.Run(() =>
+            {
+                current = self;
+                try { return WithPhysicalPixels(() => Act(command, snapshot, origin, mode, confirmed, ct)); }
+                finally { current = null; }
+            }, ct);
         }
         catch (OperationCanceledException) { return new ActResult(ActStatus.Cancelled, "cancelled"); }
         catch (Exception ex) { return new ActResult(ActStatus.Failed, ex.Message); }
@@ -76,13 +90,16 @@ public sealed class WindowsScreenActor : IScreenActor
     {
         if (CommandGrammar.NormalizeKeys(p.Keys) is not { } keys) return new ActResult(ActStatus.Failed, $"unknown keys \"{p.Keys}\"");
         var window = Foreground();
-        if (Gate(new ActionRecord(ActionKind.PressKeys, AppOf(snapshot), keys, origin, mode), confirmed) is { } stop) return stop;
+        var (cls, process, title) = WindowFacts(window);
+        if (Gate(new ActionRecord(ActionKind.PressKeys, AppOf(snapshot), keys, origin, mode, WindowClass: cls, Process: process, WindowTitle: title,
+            Focus: FocusKind()), confirmed) is { } stop) return stop;
         if (snapshot is not null && snapshot.WindowHandle != 0 && snapshot.WindowHandle != window)
             return new ActResult(ActStatus.StaleTarget, "a different window is in front now");
         if (DeletesFiles(keys) && IsShellWindow(window))
             return new ActResult(ActStatus.Refused, "Delete keys are never pressed in File Explorer or on the desktop.");
         if (mode == ActMode.DryRun) return new ActResult(ActStatus.Done, $"would press {keys}");
-        WaitForModifiersUp(ct);
+        // Only the modifiers the chord does not use are waited for: a Ctrl still down from Ctrl+Win is the Ctrl of "ctrl+t" too.
+        if (!WaitForModifiersUp(ct, keys)) return new ActResult(ActStatus.Failed, "a modifier key is still held down: let go of it and say it again");
         if (Foreground() != window) return new ActResult(ActStatus.StaleTarget, "the window in front changed");
         return KeyboardInjector.Press(keys) ? new ActResult(ActStatus.Done, $"pressed {keys}") : new ActResult(ActStatus.Failed, $"could not press {keys}");
     }
@@ -103,13 +120,17 @@ public sealed class WindowsScreenActor : IScreenActor
         }
     }
 
-    private static void WaitForModifiersUp(CancellationToken ct)
+    /// <summary>Waits (up to <see cref="ModifierWait"/>) until no modifier key is held that the chord does not use; false if one still is.</summary>
+    private static bool WaitForModifiersUp(CancellationToken ct, string? chord = null)
     {
+        var parts = chord is null ? [] : chord.Split('+');
+        bool ctrlOk = parts.Contains("ctrl"), shiftOk = parts.Contains("shift"), altOk = parts.Contains("alt"), winOk = parts.Contains("win");
         var until = DateTime.UtcNow + ModifierWait;
-        while (DateTime.UtcNow < until && !ct.IsCancellationRequested)
+        while (true)
         {
-            bool held = Held(0x11) || Held(0x10) || Held(0x12) || Held(0x5B) || Held(0x5C); // ctrl, shift, alt, left and right win
-            if (!held) return;
+            bool held = (!ctrlOk && Held(0x11)) || (!shiftOk && Held(0x10)) || (!altOk && Held(0x12)) || (!winOk && (Held(0x5B) || Held(0x5C)));
+            if (!held) return true;
+            if (DateTime.UtcNow >= until || ct.IsCancellationRequested) return false;
             Thread.Sleep(15);
         }
     }
@@ -128,7 +149,9 @@ public sealed class WindowsScreenActor : IScreenActor
             {
                 if (snapshot?.Find(reference) is not { } element) return new ActResult(ActStatus.NotFound, $"#{reference} is not on the screen");
                 if (element.IsPassword) return new ActResult(ActStatus.Refused, "MoonLeap never reads or types into password fields.");
-                if (Gate(new ActionRecord(ActionKind.TypeText, AppOf(snapshot), t.Text, origin, mode, element.IsPassword), confirmed) is { } stop) return stop;
+                var (cls, process, title) = WindowFacts((nint)snapshot.WindowHandle);
+                if (Gate(new ActionRecord(ActionKind.TypeText, AppOf(snapshot), t.Text, origin, mode, element.IsPassword,
+                    WindowClass: cls, Process: process, WindowTitle: title), confirmed) is { } stop) return stop;
                 live = UiaActions.FindAgain((nint)snapshot.WindowHandle, element);
                 if (live is null) return new ActResult(ActStatus.StaleTarget, $"#{reference} \"{element.Name}\" is not there any more");
                 if (live.Value.IsPassword) return new ActResult(ActStatus.Refused, "MoonLeap never reads or types into password fields.");
@@ -142,7 +165,13 @@ public sealed class WindowsScreenActor : IScreenActor
             }
             else
             {
-                if (Gate(new ActionRecord(ActionKind.TypeText, AppOf(snapshot), t.Text, origin, mode), confirmed) is { } stop) return stop;
+                // No element: the text goes wherever the focus is, so the window in front must still be the one the brain saw.
+                var front = Foreground();
+                if (snapshot is not null && snapshot.WindowHandle != 0 && snapshot.WindowHandle != front)
+                    return new ActResult(ActStatus.StaleTarget, "a different window is in front now");
+                var (cls, process, title) = WindowFacts(front);
+                if (Gate(new ActionRecord(ActionKind.TypeText, AppOf(snapshot), t.Text, origin, mode,
+                    WindowClass: cls, Process: process, WindowTitle: title), confirmed) is { } stop) return stop;
                 if (mode == ActMode.DryRun) return new ActResult(ActStatus.Done, "would type where the cursor is");
             }
 
@@ -159,7 +188,8 @@ public sealed class WindowsScreenActor : IScreenActor
             }
             if (check == TypeOutcome.PasswordField) return new ActResult(ActStatus.Refused, "MoonLeap never reads or types into password fields.");
             if (check != TypeOutcome.Typed) return new ActResult(ActStatus.Failed, Why(check));
-            var (outcome, typed) = TypeSlowly(t.Text, window, ct);
+            var (outcome, typed, user) = TypeSlowly(t.Text, window, ct);
+            if (user) return new ActResult(ActStatus.Cancelled, $"stopped after {typed} characters: you took over (a modifier key is held)");
             return outcome switch
             {
                 TypeOutcome.Typed => new ActResult(ActStatus.Done, $"typed {typed} characters"),
@@ -175,14 +205,18 @@ public sealed class WindowsScreenActor : IScreenActor
     /// key where the layout has one (see <see cref="KeyboardInjector.TypeCharAsKey"/>), paced at the system tick (~15 ms). A URL or
     /// a search is short, so the pace costs well under a second.
     /// </summary>
-    private static (TypeOutcome Outcome, int Typed) TypeSlowly(string text, nint window, CancellationToken ct)
+    private static (TypeOutcome Outcome, int Typed, bool User) TypeSlowly(string text, nint window, CancellationToken ct)
     {
         int typed = 0;
         for (int at = 0; at < text.Length;)
         {
-            if (ct.IsCancellationRequested) return (TypeOutcome.WindowChanged, typed);
+            if (ct.IsCancellationRequested) return (TypeOutcome.WindowChanged, typed, false);
+            // Takeover: another window in front, or the user holding Shift, Ctrl, Alt or Win, stops the line before the next character.
+            // MoonLeap's own Shift goes down and up inside one SendInput, so a held modifier here is the user's.
+            if (Foreground() != window) return (TypeOutcome.WindowChanged, typed, false);
+            if (Held(0x10) || Held(0x11) || Held(0x12) || Held(0x5B) || Held(0x5C)) return (TypeOutcome.WindowChanged, typed, true);
             var check = DictationTyper.Check(window);
-            if (check != TypeOutcome.Typed) return (check, typed);
+            if (check != TypeOutcome.Typed) return (check, typed, false);
             int length = char.IsHighSurrogate(text[at]) && at + 1 < text.Length ? 2 : 1;
             var piece = text.Substring(at, length);
             if (piece is "\n" or "\r") { if (piece == "\n") KeyboardInjector.ShiftEnter(); }
@@ -191,7 +225,7 @@ public sealed class WindowsScreenActor : IScreenActor
             at += length;
             Thread.Sleep(10);
         }
-        return (TypeOutcome.Typed, typed);
+        return (TypeOutcome.Typed, typed, false);
     }
 
     private static string Why(TypeOutcome outcome) => outcome switch
@@ -208,7 +242,9 @@ public sealed class WindowsScreenActor : IScreenActor
     {
         if (snapshot?.Find(c.Ref) is not { } element) return new ActResult(ActStatus.NotFound, $"#{c.Ref} is not on the screen");
         var label = element.Name.Length > 0 ? element.Name : element.Role;
-        if (Gate(new ActionRecord(ActionKind.Click, AppOf(snapshot), label, origin, mode, element.IsPassword), confirmed) is { } stop) return stop;
+        var (cls, process, title) = WindowFacts((nint)snapshot.WindowHandle);
+        if (Gate(new ActionRecord(ActionKind.Click, AppOf(snapshot), label, origin, mode, element.IsPassword, WindowClass: cls, Process: process,
+            WindowTitle: title, Context: DialogText(snapshot, cls)), confirmed) is { } stop) return stop;
         var found = UiaActions.FindAgain((nint)snapshot.WindowHandle, element);
         if (found is not { } live) return new ActResult(ActStatus.StaleTarget, $"#{c.Ref} \"{label}\" is not there any more");
         try
@@ -257,6 +293,9 @@ public sealed class WindowsScreenActor : IScreenActor
         else
         {
             var window = snapshot?.WindowHandle is > 0 and var h ? (nint)h : Foreground();
+            // The wheel goes to whatever is under the point: the window the words were heard in must still be in front.
+            if (mode == ActMode.Drive && snapshot?.WindowHandle is > 0 && Foreground() != window)
+                return new ActResult(ActStatus.StaleTarget, "a different window is in front now");
             if (window == 0 || !PInvoke.GetWindowRect((HWND)window, out var r)) return new ActResult(ActStatus.Failed, "no window to scroll");
             (x, y) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
         }
@@ -269,7 +308,28 @@ public sealed class WindowsScreenActor : IScreenActor
 
     private static ActResult? Gate(ActionRecord action, bool confirmed)
     {
+        var self = current;
+        if (self is not null && action.Kind == ActionKind.TypeText)
+        {
+            var (line, overflow) = self.Line.Preview(action.Detail);
+            action = action with { Line = line, LineOverflow = overflow };
+        }
+        else if (self is not null && action.Kind == ActionKind.PressKeys)
+        {
+            var (line, overflow) = self.Line.Pending;
+            action = action with { Line = line, LineOverflow = overflow };
+        }
         var verdict = SafetyGate.Evaluate(action);
+        // The risk decider (offline heuristic, or a brain with a 2.5 s cap) for an agent's clicks, typing and keys. A confirmed action
+        // was already asked; a score never lowers Deny or Confirm. Act runs on a pool thread with no synchronization context.
+        if (verdict.Allowed && !confirmed && RiskCheck.Applies(action))
+            verdict = RiskCheck.DecideAsync(verdict, action, self?.RiskDecider, CancellationToken.None).GetAwaiter().GetResult();
+        // Remembered as soon as it may go ahead (even if acting then fails): the line errs towards being longer, never shorter.
+        if (self is not null && action.Mode != ActMode.DryRun && !verdict.Denied && (confirmed || verdict.Allowed))
+        {
+            if (action.Kind == ActionKind.TypeText) self.Line.Typed(action.Detail);
+            else if (action.Kind == ActionKind.PressKeys) self.Line.Pressed(action.Detail);
+        }
         if (verdict.Denied) return new ActResult(ActStatus.Refused, verdict.Reason);
         if (verdict.NeedsConfirmation && !confirmed) return new ActResult(ActStatus.NeedsConfirmation, verdict.Reason);
         return null;
@@ -279,6 +339,50 @@ public sealed class WindowsScreenActor : IScreenActor
         snapshot is { App.Length: > 0 } ? snapshot.App : KeyboardInjector.ForegroundProcessName() ?? "the window in front";
 
     private static nint Foreground() => DictationTyper.Foreground();
+
+    /// <summary>The window's class, owning process and title, for the gate's terminal and Run-box checks. Empty strings when unknown.</summary>
+    private static unsafe (string Class, string Process, string Title) WindowFacts(nint window)
+    {
+        if (window == 0) return ("", "", "");
+        Span<char> buffer = stackalloc char[256];
+        string cls, title;
+        fixed (char* b = buffer)
+        {
+            cls = new string(b, 0, Math.Max(0, PInvoke.GetClassName((HWND)window, b, buffer.Length)));
+            title = new string(b, 0, Math.Max(0, PInvoke.GetWindowText((HWND)window, b, buffer.Length)));
+        }
+        string process = "";
+        uint pid;
+        if (PInvoke.GetWindowThreadProcessId((HWND)window, &pid) != 0 && pid != 0)
+        {
+            try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); process = p.ProcessName; }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { }
+        }
+        return (cls, process, title);
+    }
+
+    /// <summary>
+    /// What has the keyboard focus right now, for the gate's Enter check: "address" or "search" (a box that only goes somewhere),
+    /// "edit" (any other writable text box: Enter may send), "other" (not a text box), or null when UI Automation cannot tell.
+    /// </summary>
+    private static string? FocusKind()
+    {
+        if (RawUia.FocusedFieldInfo() is not { } field) return null;
+        if (field.ControlType is not (RawUia.ControlTypeEditId or RawUia.ControlTypeDocumentId) || field.ValueReadOnly == true) return "other";
+        var name = RawUia.FocusedName().ToLowerInvariant();
+        if (name.Contains("address", StringComparison.Ordinal) || name.Contains("url", StringComparison.Ordinal)
+            || name.Contains("location", StringComparison.Ordinal)) return "address";
+        if (name.Contains("search", StringComparison.Ordinal) || name.Contains("find", StringComparison.Ordinal)) return "search";
+        return "edit";
+    }
+
+    /// <summary>A standard dialog's title and text (what its OK would agree to); null for any other window.</summary>
+    private static string? DialogText(UiSnapshot snapshot, string cls)
+    {
+        if (cls != "#32770") return null;
+        var text = snapshot.Title + " " + string.Join(' ', snapshot.Elements.Where(e => e.Role == "text").Select(e => e.Name));
+        return text.Length > 1000 ? text[..1000] : text;
+    }
 
     // UI Automation reports physical pixels to a per-monitor aware thread, which is what SendInput's absolute moves use.
     private static T WithPhysicalPixels<T>(Func<T> work)

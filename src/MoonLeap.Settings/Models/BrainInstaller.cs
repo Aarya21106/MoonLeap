@@ -97,6 +97,25 @@ public static class BrainInstaller
         finally { TryDeleteDir(work); }
     }
 
+    /// <summary>
+    /// Downloads the model's vision add-on (about 1 GB, pinned by size and SHA-256) into the installed model's folder, so the built-in
+    /// brain can read screenshots. The model must be installed first; reinstalling or removing the model removes the add-on too.
+    /// </summary>
+    public static Task InstallVisionAsync(LocalBrainModel model, IProgress<InstallProgress> progress, CancellationToken ct) =>
+        InstallVisionAsync(model, LocalBrainLocations.DefaultRoot, progress, ct);
+
+    internal static async Task InstallVisionAsync(LocalBrainModel model, string root, IProgress<InstallProgress> progress, CancellationToken ct)
+    {
+        if (model.Vision is not { } vision) throw new ModelInstallException($"{model.Title} has no vision add-on.");
+        if (!LocalBrainLocations.IsModelInstalled(model, root)) throw new ModelInstallException($"Install {model.Title} first.");
+        if (LocalBrainLocations.IsVisionInstalled(model, root)) return;
+        var part = Path.Combine(LocalBrainLocations.ModelsRoot(root), ".download-" + model.Id + "-vision", vision.File + PartSuffix);
+        Directory.CreateDirectory(Path.GetDirectoryName(part)!);
+        await DownloadAsync(vision.UrlFor(model), part, vision.Bytes, vision.Sha256, InstallPhase.Downloading, progress, resume: true, ct).ConfigureAwait(false);
+        File.Move(part, LocalBrainLocations.VisionFile(model, root)!, overwrite: true);
+        TryDeleteDir(Path.GetDirectoryName(part)!);
+    }
+
     private static async Task InstallModelAsync(LocalBrainModel model, Uri url, string root, IProgress<InstallProgress> progress, CancellationToken ct)
     {
         var part = PartPath(model, root);

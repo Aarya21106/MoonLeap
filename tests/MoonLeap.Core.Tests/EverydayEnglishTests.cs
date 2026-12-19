@@ -254,7 +254,7 @@ public class EverydayEnglishTests
     [InlineData("tarun sent me a message")]
     [InlineData("i will call you later")]
     [InlineData("open minded people are nice")]
-    [InlineData("what is the time")]
+    [InlineData("what is the time zone of london")]
     [InlineData("play time is over")]
     [InlineData("my volume of work is high")]
     [InlineData("i want to sleep")]

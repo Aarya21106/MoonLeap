@@ -3,6 +3,10 @@ using System.Text.Json;
 using MoonLeap.Speech;
 using SherpaOnnx;
 
+// Usage: MoonLeap.Eval --stt-eval <folder> [--model <dir or id>]... [--lang en|auto] [--noise <snr dB>] [--tail <frames>] [--repair] [--out <file.tsv>]
+// Word error rate, same-command rate and latency of speech models on WAVs with .txt references (see SttEval.cs).
+if (args.Length >= 2 && args[0] == "--stt-eval") { Environment.ExitCode = await SttEval.RunAsync(args); return; }
+
 // Usage: MoonLeap.Eval --parse <in.jsonl> <out.jsonl>
 // Reads {"text": ...} lines and writes what the regex parser makes of each, in the label shape of data/commands/utterances.jsonl.
 // Also writes the valid Windows settings names next to the output (settings_names.json). Used by tools/label_corpus.py as a suggestion only.

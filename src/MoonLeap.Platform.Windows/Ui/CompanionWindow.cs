@@ -144,6 +144,7 @@ public sealed unsafe partial class CompanionWindow : IDisposable
                 WINDOW_EX_STYLE.WS_EX_LAYERED | WINDOW_EX_STYLE.WS_EX_TOPMOST | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
                 | WINDOW_EX_STYLE.WS_EX_NOACTIVATE | WINDOW_EX_STYLE.WS_EX_TRANSPARENT,
                 ClassName, "MoonLeap Moon", WINDOW_STYLE.WS_POPUP, 0, 0, 1, 1, HWND.Null, null, null, null);
+            CaptureExclusion.Apply((nint)_hwnd.Value);
             _lastTime = Now();
         }
         finally { _ready.Set(); }

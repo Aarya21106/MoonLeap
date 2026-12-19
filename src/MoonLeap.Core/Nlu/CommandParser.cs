@@ -17,7 +17,7 @@ public sealed record ParsedCommand(CommandVerb Verb, string Target, bool All, Co
 public static partial class CommandParser
 {
     private const string VerbPattern =
-        "force close|force quit|kill|terminate|opened|opening|open|launched|launching|launch|start up|start|run|fire up|bring up|switch to|closed|closing|close|quit|exit|shut down|shut|stop|end"
+        "force close|force quit|kill|terminate|get rid of|opened|opening|open|launched|launching|launch|start up|start|run|fire up|bring up|switch to|closed|closing|close|quit|exit|shut down|shut|stop|end"
         + "|maximi[sz]ed|maximi[sz]ing|maximi[sz]e|minimi[sz]ed|minimi[sz]ing|minimi[sz]e|hiding|hide|restore|restored|full ?screen";
 
     [GeneratedRegex("^(?<v>" + VerbPattern + @")\s+(?<t>.+)$")] private static partial Regex Command();
@@ -25,7 +25,7 @@ public static partial class CommandParser
     [GeneratedRegex(@"\b(?:no wait|wait no|no no|i mean|scratch that|sorry|actually|rather)\b")] private static partial Regex Correction();
     [GeneratedRegex(@"^(?:no )+")] private static partial Regex LeadingNo();
     [GeneratedRegex(@"^(?:the |my |up )+")] private static partial Regex Determiners();
-    [GeneratedRegex(@" (?:app|application|program)$")] private static partial Regex AppSuffix();
+    [GeneratedRegex(@" (?:app|application|program|thing|thingy|one)$")] private static partial Regex AppSuffix();
 
     // "make Chrome full screen", "put Spotify in full screen", "Chrome full screen" (Parakeet often hears "for screen")
     private const string StateWord = @"(?:(?:full|for|fluid) ?screen(?: mode)?|maximi[sz]ed(?: mode)?|minimi[sz]ed(?: mode)?)";
@@ -106,6 +106,9 @@ public static partial class CommandParser
     /// </summary>
     public static ParsedCommand? Parse(string transcript)
     {
+        // The same plain words IntentParser reads: changes of mind applied, polite wrappers off.
+        if (SpokenCommand.Clean(transcript) is not { } said) return null;
+        transcript = said;
         if (EverydayEnglish.IsTanglish(transcript) && Rewritten(transcript) is { } tamil) return tamil;
         if (ParseText(Prepare(transcript)) is { } command) return command;
         // The rest is prepared on its own, so its app name is repaired too ("so open spot if I").
@@ -183,7 +186,7 @@ public static partial class CommandParser
     private static CommandVerb ToVerb(string v) => v switch
     {
         "force close" or "force quit" or "kill" or "terminate" => CommandVerb.ForceClose,
-        "close" or "closed" or "closing" => CommandVerb.Close,
+        "close" or "closed" or "closing" or "get rid of" => CommandVerb.Close,
         "maximize" or "maximise" or "maximized" or "maximised" or "maximizing" or "maximising" => CommandVerb.Maximize,
         "minimize" or "minimise" or "minimized" or "minimised" or "minimizing" or "minimising" or "hide" or "hiding" => CommandVerb.Minimize,
         "restore" or "restored" => CommandVerb.Restore,

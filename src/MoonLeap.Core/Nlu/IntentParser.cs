@@ -107,7 +107,7 @@ public static partial class IntentParser
     private static partial Regex MessageTo();
 
     // Words around a search that are not part of it: "about", "in google for", "on google", "on the internet".
-    [GeneratedRegex(@"^(?:(?:on|in|using)\s+google\s+(?:for\s+|about\s+)?|about\s+)|\s+(?:on|in|using|from)\s+(?:google|the\s+internet|internet|the\s+web|web)$|\s+online$", Opt)]
+    [GeneratedRegex(@"^(?:(?:on|in|using)\s+google\s+(?:for\s+|about\s+)?|google\s+(?:for|about)\s+|the\s+(?:web|internet)\s+for\s+|about\s+)|\s+(?:on|in|using|from)\s+(?:google|the\s+internet|internet|the\s+web|web)$|\s+online$", Opt)]
     private static partial Regex SearchQueryNoise();
 
     // "message Julian Class", "message Julian Class hi from MoonLeap"
@@ -176,9 +176,16 @@ public static partial class IntentParser
 
     public static Intent? Parse(string transcript)
     {
-        var intent = KeepQuestion(transcript, ParseTanglish(transcript) ?? ParseWords(transcript, salvage: true));
+        // "open chrome no no notepad", "can you see if you can open notepad": the command the user meant, said plainly. "no no no" is nothing.
+        if (SpokenCommand.Corrected(transcript) is not { } corrected) return new CancelIntent();
+        var intent = KeepQuestion(transcript, Read(PoliteWrappers.Strip(corrected), corrected));
         return intent is InstantIntent instant ? instant with { Fallback = ParseWithoutInstant(transcript) } : intent;
     }
+
+    /// <summary>The plain words first; if they mean nothing, the words before the wrappers came off (what was understood before).</summary>
+    private static Intent? Read(string plain, string said) =>
+        ParseTanglish(plain) ?? ParseWords(plain, salvage: true)
+        ?? (ReferenceEquals(plain, said) ? null : ParseTanglish(said) ?? ParseWords(said, salvage: true));
 
     [ThreadStatic] private static bool skipInstant;
 
@@ -187,7 +194,7 @@ public static partial class IntentParser
     {
         var was = skipInstant;
         skipInstant = true;
-        try { return KeepQuestion(transcript, ParseTanglish(transcript) ?? ParseWords(transcript, salvage: true)); }
+        try { return SpokenCommand.Corrected(transcript) is { } corrected ? KeepQuestion(transcript, Read(PoliteWrappers.Strip(corrected), corrected)) : new CancelIntent(); }
         finally { skipInstant = was; }
     }
 
@@ -230,10 +237,15 @@ public static partial class IntentParser
         // "new tab", "scroll down", "erase it": keys for the window in front. Whole-utterance phrases only, before web search and app commands
         // ("search cats in a new tab" is not a Google search from scratch; "close this tab" never closes the whole app).
         if (!skipInstant && InstantCommands.Parse(raw) is { } instant) return instant;
+        // Lock and power, "set volume to 40", "what time is it", "search youtube for cats": whole phrases, before any app lookup.
+        if (EverydayIntents.Parse(raw) is { } everyday) return everyday;
+        // "go to example.com" with instant commands off or no browser in front: the page in the default browser.
+        if (skipInstant && InstantCommands.SiteAddress(raw) is { } address) return new OpenSiteIntent(address, address.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? address : "https://" + address);
 
         // "Go to WhatsApp and message Tarun ...": the app is named first, then the message command.
         if (ParseViaWhatsApp(raw) is { } via) return via;
         if (MessageNobodyOnWhatsApp().IsMatch(raw)) return new WhatsAppSearchIntent("");
+        if (InstantCommands.ParseSwipe(raw) is { } swipe) return swipe;
         if (ParseDesktop(raw) is { } desktop) return desktop;
         if (ParseMedia(raw) is { } media) return media;
         if (ParsePlayMusic(raw) is { } music) return music;
@@ -282,7 +294,8 @@ public static partial class IntentParser
         // before any guessing at a mumbled verb. The plain form is read strictly: no noise skipped, no guessing, no rewriting again.
         if (salvage && EverydayEnglish.Rewrite(transcript) is { } plain && ParseWords(plain, salvage: false, guess: false) is { } understood and not WhatsAppLooseIntent)
             return understood;
-        if (!guess) return null;
+        // "should I open chrome", "my friend closed notepad": talk is never guessed into a command.
+        if (!guess || Talk.IsTalk(transcript)) return null;
         // The first word is not a verb: it may be a mumbled one ("Claude display settings"); the interpreter decides which verb fits.
         // Only if the first word sounds at least a little like open, close or quit; "the desktop is messy" is just talking.
         return CommandParser.GuessVerbs(transcript) is [var likeliest, ..] and var guesses && guesses.Any(g => g.VerbSound >= CommandInterpreter.MinGuessedVerbSound) ? new AppIntent(likeliest.Command) : null;

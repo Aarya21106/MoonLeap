@@ -21,7 +21,7 @@ public sealed unsafe class NotchWindow : INotch, IDisposable
 {
     private const uint WmState = PInvoke.WM_APP + 1, WmTray = PInvoke.WM_APP + 2, WmReconfigure = PInvoke.WM_APP + 3, WmPaused = PInvoke.WM_APP + 4;
     private const uint IdAnimate = 1, IdLinger = 2, FrameMs = 16;
-    private const int CmdSettings = 1, CmdPause = 2, CmdQuit = 3;
+    private const int CmdSettings = 1, CmdPause = 2, CmdQuit = 3, CmdGetStarted = 4;
     private const string ClassName = "MoonLeapNotchWindow";
 
     private readonly Func<MoonLeapSettings> _settings;
@@ -57,6 +57,10 @@ public sealed unsafe class NotchWindow : INotch, IDisposable
     }
 
     public event Action? SettingsRequested;
+    /// <summary>"Get started…" in the tray menu: opens Settings on the setup page. Shown while <see cref="ShowGetStarted"/> says setup is not complete.</summary>
+    public event Action? GetStartedRequested;
+    /// <summary>Asked each time the tray menu opens; true adds "Get started…" at the top.</summary>
+    public Func<bool>? ShowGetStarted { get; set; }
     public event Action<bool>? PauseToggled;
     public event Action? QuitRequested;
 
@@ -120,6 +124,7 @@ public sealed unsafe class NotchWindow : INotch, IDisposable
                 WINDOW_EX_STYLE.WS_EX_LAYERED | WINDOW_EX_STYLE.WS_EX_TOPMOST | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
                 | WINDOW_EX_STYLE.WS_EX_NOACTIVATE | WINDOW_EX_STYLE.WS_EX_TRANSPARENT,
                 ClassName, ClassName, WINDOW_STYLE.WS_POPUP, 0, 0, 1, 1, HWND.Null, null, null, null);
+            CaptureExclusion.Apply((nint)_hwnd.Value);
             _taskbarCreated = PInvoke.RegisterWindowMessage("TaskbarCreated");
             AddTrayIcon();
             ApplyStatus(new NotchStatus(NotchKind.Idle));
@@ -375,6 +380,7 @@ public sealed unsafe class NotchWindow : INotch, IDisposable
     private void ShowTrayMenu()
     {
         var menu = PInvoke.CreatePopupMenu();
+        if (ShowGetStarted?.Invoke() == true) AddMenuItem(menu, CmdGetStarted, "Get started…");
         AddMenuItem(menu, CmdSettings, "Settings…");
         AddMenuItem(menu, CmdPause, _paused ? "Resume MoonLeap" : "Pause MoonLeap");
         PInvoke.AppendMenu(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, (PCWSTR)null);
@@ -388,6 +394,7 @@ public sealed unsafe class NotchWindow : INotch, IDisposable
         switch (command)
         {
             case CmdSettings: SettingsRequested?.Invoke(); break;
+            case CmdGetStarted: GetStartedRequested?.Invoke(); break;
             case CmdPause: _paused = !_paused; PauseToggled?.Invoke(_paused); break;
             case CmdQuit: QuitRequested?.Invoke(); break;
         }

@@ -39,11 +39,15 @@ public sealed class LowLevelHotkeyHook : IDisposable
 
     private volatile Action<bool>? _answerSink; // non-null while a yes/no question is waiting
     private int _swallowedVk;                    // answer key whose key-up must also be swallowed
+    private long _lastOtherKeyDown;              // last real key press other than Y (typing in progress)
+
+    /// <summary>A Y this soon after another key is typing, not an answer: it passes through to the app.</summary>
+    public const int DeliberateYesMs = 800;
 
     public LowLevelHotkeyHook() => _proc = HookCallback;
 
     /// <summary>
-    /// While a sink is set, a bare Y answers yes and a bare N or Esc answers no, whichever app has focus; the key is swallowed so it
+    /// While a sink is set, a bare Y (with no other key pressed in the previous 800 ms) answers yes and a bare N or Esc answers no, whichever app has focus; the key is swallowed so it
     /// does not also type into that app. Pass null when the question is over.
     /// </summary>
     public void CaptureAnswers(Action<bool>? sink) => _answerSink = sink;
@@ -69,6 +73,9 @@ public sealed class LowLevelHotkeyHook : IDisposable
         }
         else _lastEscDown = now;
     }
+
+    /// <summary>Every real (not injected, not MoonLeap's own) key press and release: the vk and whether it went down. Called on the hook thread, so it must be quick.</summary>
+    public Action<uint, bool>? KeyObserver;
 
     public ChannelReader<HotkeySignal> Signals => _signals.Reader;
 
@@ -124,13 +131,19 @@ public sealed class LowLevelHotkeyHook : IDisposable
         if (nCode >= 0)
         {
             var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-            if ((info.flags & (KBDLLHOOKSTRUCT_FLAGS)LlkhfInjected) == 0) // ignore our own injected mask key
+            if ((info.flags & (KBDLLHOOKSTRUCT_FLAGS)LlkhfInjected) == 0 && !MoonLeap.Core.Agent.TakeoverDetector.IsOurs(info.dwExtraInfo)) // ignore injected keys, ours above all
             {
                 bool down = wParam == WmKeyDown || wParam == WmSysKeyDown;
                 bool up = wParam == WmKeyUp || wParam == WmSysKeyUp;
+                if (down || up) { try { KeyObserver?.Invoke(info.vkCode, down); } catch (Exception) { } }
                 if (info.vkCode == 0x1B) TrackEscape(down, up); // before the answer keys, which may swallow Esc
                 if (up && _swallowedVk == (int)info.vkCode) { _swallowedVk = 0; return new LRESULT(1); }
-                if (down && TryAnswerKey(info.vkCode)) return new LRESULT(1);
+                if (down)
+                {
+                    bool answered = TryAnswerKey(info.vkCode);
+                    if (info.vkCode != 0x59) _lastOtherKeyDown = Environment.TickCount64;
+                    if (answered) return new LRESULT(1);
+                }
                 bool altGrCtrl = info.vkCode == 0xA2 && info.scanCode == AltGrFakeCtrlScan; // not a real Ctrl press
                 if ((down || up) && !altGrCtrl)
                 {
@@ -164,6 +177,8 @@ public sealed class LowLevelHotkeyHook : IDisposable
         if (yes is null) return false;
         // Ctrl/Alt/Win+Y is somebody's shortcut, not an answer.
         if (Held(0x11) || Held(0x12) || Held(0x5B) || Held(0x5C)) return false;
+        // Yes must be deliberate: a Y in the middle of typing ("yesterday") is a letter, not consent. No and Esc always count.
+        if (yes == true && Environment.TickCount64 - _lastOtherKeyDown < DeliberateYesMs) return false;
         _swallowedVk = (int)vk;
         sink(yes.Value);
         return true;
@@ -186,6 +201,7 @@ public sealed class LowLevelHotkeyHook : IDisposable
             inputs[i].type = INPUT_TYPE.INPUT_KEYBOARD;
             inputs[i].Anonymous.ki.wVk = (VIRTUAL_KEY)MaskKey;
             inputs[i].Anonymous.ki.dwFlags = i == 0 ? 0 : KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP;
+            inputs[i].Anonymous.ki.dwExtraInfo = MoonLeap.Core.Agent.TakeoverDetector.InputTag;
         }
         PInvoke.SendInput(new ReadOnlySpan<INPUT>(inputs, 2), sizeof(INPUT));
     }

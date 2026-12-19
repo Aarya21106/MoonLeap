@@ -1,9 +1,13 @@
 namespace MoonLeap.Core.Models;
 
+/// <summary>How a speech model decodes: a NeMo transducer (Parakeet) or OpenAI Whisper, both as exported by sherpa-onnx.</summary>
+public enum SpeechModelKind { Transducer, Whisper }
+
 /// <summary>A speech model MoonLeap knows how to download. The folder name under <c>models/</c> is <see cref="Id"/>.</summary>
 /// <param name="Archive">File name on the sherpa-onnx "asr-models" release, without <c>.tar.bz2</c>.</param>
 /// <param name="Sha256">Lower-case SHA-256 of the archive, pinned here so a download is only used if it matches.</param>
 /// <param name="Release">The sherpa-onnx release tag the archive is attached to ("asr-models", or "kws-models" for the wake word).</param>
+/// <param name="Kind">How the model decodes; decides which recognizer loads it.</param>
 public sealed record ModelInfo(
     string Id,
     string Title,
@@ -13,7 +17,8 @@ public sealed record ModelInfo(
     int DiskMb,
     int RamMb,
     string Sha256,
-    string Release = "asr-models")
+    string Release = "asr-models",
+    SpeechModelKind Kind = SpeechModelKind.Transducer)
 {
     public const string ReleaseBase = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/";
 
@@ -21,7 +26,7 @@ public sealed record ModelInfo(
 }
 
 /// <summary>
-/// The models offered in Settings. Order is display order. All are NVIDIA Parakeet transducers (int8) exported by the
+/// The models offered in Settings. Order is display order. NVIDIA Parakeet transducers and OpenAI Whisper (int8), exported by the
 /// sherpa-onnx project; the hashes are the digests GitHub reports for the release assets.
 /// </summary>
 public static class ModelCatalog
@@ -44,6 +49,11 @@ public static class ModelCatalog
             "Small and fast: about a quarter of the memory. Best with a close microphone.",
             "sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8", 108_035_095, 131, 190,
             "f628312e9fdf8686374cb01a69425c41732529d540860311f16f37cbc32cfe9b"),
+        // GitHub reports no digest for the whisper assets; this is the SHA-256 of the archive as downloaded from the release.
+        new("whisper-turbo", "Whisper large-v3 turbo (99 languages)",
+            "Multilingual and used to many accents, including Indian English and Tamil-English words. Much slower: about 3 s per command on a laptop CPU (up to 10 s), and no live text. Try it if Parakeet mishears your accent.",
+            "sherpa-onnx-whisper-turbo", 563_790_207, 989, 1600,
+            "b11acbbcd660b44a8e0df33724feb5aaa709cf65668f2823d59f656312544f22", Kind: SpeechModelKind.Whisper),
     ];
 
     public static ModelInfo? Find(string id) => All.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));

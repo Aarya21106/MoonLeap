@@ -110,7 +110,7 @@ public sealed class AnthropicBrain(BrainTier tier, string baseUrl, string model,
         var system = string.Join("\n\n", request.Messages.Where(m => IsRole(m, "system")).Select(m => m.Content));
         var turns = request.Messages
             .Where(m => IsRole(m, "user") || IsRole(m, "assistant"))
-            .Select(m => new WireMessage { Role = m.Role.Trim().ToLowerInvariant(), Content = m.Content })
+            .Select(BrainArgs.ToAnthropicWire)
             .ToList();
         if (turns.Count == 0) throw new ArgumentException("A request needs at least one user message.", nameof(request));
         var payload = new AnthropicRequest

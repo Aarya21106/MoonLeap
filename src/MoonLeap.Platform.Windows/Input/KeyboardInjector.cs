@@ -18,6 +18,20 @@ public static class KeyboardInjector
         catch (Exception) { return null; }
     }
 
+    /// <summary>
+    /// The app in front for showing and for a brain: like <see cref="ForegroundProcessName"/>, but a Store app's frame
+    /// ("ApplicationFrameHost") is resolved to the process behind its CoreWindow child ("CalculatorApp"). Safety checks keep the raw name.
+    /// </summary>
+    public static unsafe string? ForegroundAppName()
+    {
+        var name = ForegroundProcessName();
+        if (!string.Equals(name, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) return name;
+        var pid = MoonLeap.Platform.Windows.Apps.StoreWindows.AppProcessId(PInvoke.GetForegroundWindow());
+        if (pid == 0) return name;
+        try { using var p = Process.GetProcessById((int)pid); return p.ProcessName; }
+        catch (Exception) { return name; }
+    }
+
     public static void CtrlPlus(char key)
     {
         var vk = (VIRTUAL_KEY)char.ToUpperInvariant(key);
@@ -201,7 +215,12 @@ public static class KeyboardInjector
         return i;
     }
 
-    private static unsafe void Send(params INPUT[] inputs) => PInvoke.SendInput(inputs, sizeof(INPUT));
+    // Every record carries MoonLeap's marker, so the low-level hooks (Esc twice, takeover) can tell it from the user's own input.
+    private static unsafe void Send(params INPUT[] inputs)
+    {
+        for (int i = 0; i < inputs.Length; i++) inputs[i].Anonymous.ki.dwExtraInfo = MoonLeap.Core.Agent.TakeoverDetector.InputTag;
+        PInvoke.SendInput(inputs, sizeof(INPUT));
+    }
 }
 
 public enum MediaKey { PlayPause, Next, Previous, Stop, VolumeUp, VolumeDown, Mute }

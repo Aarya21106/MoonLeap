@@ -108,10 +108,11 @@ public class AgentLoopTests
     }
 
     [Fact]
-    public async Task Done_after_actions_is_accepted_in_a_dry_run_where_the_screen_never_changes()
+    public async Task Done_in_a_dry_run_ends_the_run_but_never_reports_success()
     {
         var result = await Run("save", new FakeActor(Editor), new ScriptedBrain("press ctrl+s\ndone \"would save\""), limits: Limits with { Mode = ActMode.DryRun });
-        Assert.True(result.Success);
+        Assert.False(result.Success);
+        Assert.StartsWith("Dry run", result.Summary);
         Assert.Equal(1, result.Turns);
     }
 
@@ -163,12 +164,12 @@ public class AgentLoopTests
     }
 
     [Fact]
-    public async Task Confirmation_accepted_runs_that_one_action_as_the_users_own()
+    public async Task Confirmation_accepted_is_never_rerun_as_the_users_own_by_an_actor_that_cannot_confirm()
     {
         var actor = new FakeActor(Editor) { Behaviour = (_, o) => o == ActionOrigin.Agent ? new(ActStatus.NeedsConfirmation, "ask") : new(ActStatus.Done, "sent") };
-        var result = await Run("send it", actor, new ScriptedBrain("click #3", "done \"sent\""));
-        Assert.True(result.Success);
-        Assert.Equal([ActionOrigin.Agent, ActionOrigin.Reflex], actor.Ran.Select(r => r.Origin));
+        var result = await Run("send it", actor, new ScriptedBrain("click #3", "fail \"refused\""));
+        Assert.False(result.Success);
+        Assert.Equal([ActionOrigin.Agent], actor.Ran.Select(r => r.Origin)); // never re-run as Reflex
     }
 
     sealed class ConfirmingActor(UiSnapshot screen) : IConfirmingScreenActor
@@ -203,7 +204,7 @@ public class AgentLoopTests
         var actor = new FakeActor(Editor) { Behaviour = (_, _) => new(ActStatus.NeedsConfirmation, "ask") };
         var brain = new ScriptedBrain("click #3", "done");
         await Run("send it", actor, brain);
-        Assert.Equal(2, actor.Ran.Count);
+        Assert.Single(actor.Ran); // an actor that cannot confirm never runs it a second time
         Assert.Contains("click #3 -> Refused", brain.Requests[1].Messages[^1].Content);
     }
 

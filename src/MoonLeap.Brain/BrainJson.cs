@@ -17,10 +17,59 @@ internal sealed class OpenAiChatRequest
     [JsonPropertyName("reasoning_effort")] public string? ReasoningEffort { get; set; }
 }
 
+/// <summary>
+/// One chat turn on the wire. Text-only turns are written as <c>{"role":…,"content":"…"}</c> (the same bytes as always, so prompt
+/// caches keep working); a turn with <see cref="Parts"/> writes "content" as an array of parts (vision). Written by
+/// <see cref="WireMessageConverter"/>, which is AOT-safe (no reflection).
+/// </summary>
+[JsonConverter(typeof(WireMessageConverter))]
 internal sealed class WireMessage
 {
     [JsonPropertyName("role")] public string Role { get; set; } = "";
     [JsonPropertyName("content")] public string Content { get; set; } = "";
+    /// <summary>When set, "content" is this array of parts instead of the plain string.</summary>
+    [JsonIgnore] public List<WirePart>? Parts { get; set; }
+}
+
+/// <summary>
+/// One content part, for both dialects: OpenAI-compatible <c>{"type":"text","text"}</c> / <c>{"type":"image_url","image_url":{"url"}}</c>,
+/// Anthropic <c>{"type":"text","text"}</c> / <c>{"type":"image","source":{"type":"base64","media_type","data"}}</c>. Null fields are not written.
+/// </summary>
+internal sealed class WirePart
+{
+    [JsonPropertyName("type")] public string Type { get; set; } = "";
+    [JsonPropertyName("text")] public string? Text { get; set; }
+    [JsonPropertyName("image_url")] public WireImageUrl? ImageUrl { get; set; }
+    [JsonPropertyName("source")] public WireImageSource? Source { get; set; }
+}
+
+internal sealed class WireImageUrl
+{
+    [JsonPropertyName("url")] public string Url { get; set; } = "";
+}
+
+internal sealed class WireImageSource
+{
+    [JsonPropertyName("type")] public string Type { get; set; } = "base64";
+    [JsonPropertyName("media_type")] public string MediaType { get; set; } = "";
+    [JsonPropertyName("data")] public string Data { get; set; } = "";
+}
+
+/// <summary>Writes a <see cref="WireMessage"/> with "content" as a string or as an array of parts. Requests only: reading is not supported.</summary>
+internal sealed class WireMessageConverter : JsonConverter<WireMessage>
+{
+    public override WireMessage Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        throw new NotSupportedException("WireMessage is only written.");
+
+    public override void Write(Utf8JsonWriter writer, WireMessage value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("role", value.Role);
+        writer.WritePropertyName("content");
+        if (value.Parts is { Count: > 0 } parts) JsonSerializer.Serialize(writer, parts, BrainJsonContext.Default.ListWirePart);
+        else writer.WriteStringValue(value.Content);
+        writer.WriteEndObject();
+    }
 }
 
 internal sealed class OpenAiChatResponse
@@ -111,4 +160,5 @@ internal sealed class AnthropicDelta
 [JsonSerializable(typeof(AnthropicRequest))]
 [JsonSerializable(typeof(AnthropicResponse))]
 [JsonSerializable(typeof(AnthropicEvent))]
+[JsonSerializable(typeof(List<WirePart>))]
 internal sealed partial class BrainJsonContext : JsonSerializerContext;

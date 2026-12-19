@@ -86,7 +86,7 @@ public sealed class OpenAiCompatBrain(BrainProvider provider, BrainTier tier, st
         var payload = new OpenAiChatRequest
         {
             Model = Model,
-            Messages = request.Messages.Select(m => new WireMessage { Role = m.Role, Content = m.Content }).ToList(),
+            Messages = request.Messages.Select(BrainArgs.ToOpenAiWire).ToList(),
             MaxTokens = request.MaxTokens,
             Temperature = request.Temperature,
             Stop = request.Stop is { Count: > 0 } stop ? [.. stop] : null,
@@ -111,5 +111,42 @@ internal static class BrainArgs
         ArgumentNullException.ThrowIfNull(request);
         if (request.Messages is null || request.Messages.Count == 0) throw new ArgumentException("A request needs at least one message.", nameof(request));
         if (request.MaxTokens <= 0) throw new ArgumentOutOfRangeException(nameof(request), "MaxTokens must be positive.");
+        long imageBytes = 0;
+        foreach (var m in request.Messages)
+        {
+            if (m?.Images is not { Count: > 0 } images) continue;
+            if (!string.Equals(m.Role?.Trim(), "user", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Images may only be sent with a user message.", nameof(request));
+            foreach (var image in images)
+            {
+                if (image is null || !BrainImage.IsSupportedType(image.MediaType)) throw new ArgumentException("An image must be JPEG, PNG or WebP.", nameof(request));
+                if (image.Data is not { Length: > 0 }) throw new ArgumentException("An image has no data.", nameof(request));
+                imageBytes += image.Data.Length;
+            }
+        }
+        if (imageBytes > BrainImage.MaxBytes)
+            throw new ArgumentException($"The images are too large ({imageBytes / 1024} KB; at most {BrainImage.MaxBytes / 1024} KB).", nameof(request));
     }
+
+    /// <summary>OpenAI-compatible: images (as data: URLs) first, then the text.</summary>
+    internal static WireMessage ToOpenAiWire(BrainMessage m) => new()
+    {
+        Role = m.Role,
+        Content = m.Content,
+        Parts = m.Images is { Count: > 0 } images
+            ? [.. images.Select(i => new WirePart { Type = "image_url", ImageUrl = new WireImageUrl { Url = $"data:{i.MediaType};base64,{Convert.ToBase64String(i.Data)}" } }),
+               new WirePart { Type = "text", Text = m.Content }]
+            : null,
+    };
+
+    /// <summary>Anthropic Messages: image blocks first (as the API recommends), then the text.</summary>
+    internal static WireMessage ToAnthropicWire(BrainMessage m) => new()
+    {
+        Role = m.Role.Trim().ToLowerInvariant(),
+        Content = m.Content,
+        Parts = m.Images is { Count: > 0 } images
+            ? [.. images.Select(i => new WirePart { Type = "image", Source = new WireImageSource { MediaType = i.MediaType, Data = Convert.ToBase64String(i.Data) } }),
+               new WirePart { Type = "text", Text = m.Content }]
+            : null,
+    };
 }

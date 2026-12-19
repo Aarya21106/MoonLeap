@@ -21,7 +21,11 @@ public sealed record UiElement(
     bool IsPassword,
     string AutomationId,
     string Selector,
-    int Depth);
+    int Depth)
+{
+    /// <summary>"dialog", "menu" or "popup" when the element sits in an open one (listed first and marked); null otherwise.</summary>
+    public string? Layer { get; init; }
+}
 
 /// <summary>What is in the window in front: its elements (pruned to the useful ones, at most <see cref="MaxElements"/>).</summary>
 public sealed record UiSnapshot(string App, string Title, long WindowHandle, IReadOnlyList<UiElement> Elements, DateTimeOffset Taken)

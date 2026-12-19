@@ -18,7 +18,8 @@ public enum WakeRecordEnd
 /// <param name="Peak">Largest absolute sample, 0..1.</param>
 /// <param name="End">Why recording stopped.</param>
 /// <param name="HeardSpeech">True when speech was heard after the wake phrase.</param>
-public sealed record WakeCommand(float[] Samples, float Peak, WakeRecordEnd End, bool HeardSpeech);
+/// <param name="FollowUp">True for a conversation follow-up (no wake phrase before it).</param>
+public sealed record WakeCommand(float[] Samples, float Peak, WakeRecordEnd End, bool HeardSpeech, bool FollowUp = false);
 
 /// <summary>
 /// After "Hey Moon": records the command until the user stops talking. Fed with every buffer of the microphone, before and after the wake
@@ -70,6 +71,12 @@ public sealed class WakeCommandRecorder
     }
 
     public int LookbackMs { get; }
+
+    /// <summary>
+    /// Count speech in the look-back as the command having started even when no pause separates it from the wake phrase. Used in
+    /// conversation mode, where a transcript that turns out to be only "hey moon" simply leads to a follow-up recording.
+    /// </summary>
+    public bool TrustLookback { get; set; }
     public double EndSilenceSeconds { get; set; }
     public double MaxSeconds { get; set; }
     public double WaitForSpeechSeconds { get; set; }
@@ -91,27 +98,55 @@ public sealed class WakeCommandRecorder
     {
         if (_recording is not null) return;
         _recording = new List<float>(SampleRate * 4);
-        for (int i = LookBackStart(); i < _ringCount; i++) _recording.Add(_ring[(_ringStart + i) % _ring.Length]);
+        int start = LookBackStart(out int commandFrames);
+        for (int i = start; i < _ringCount; i++) { var v = _ring[(_ringStart + i) % _ring.Length]; _recording.Add(v); _peak = Math.Max(_peak, Math.Abs(v)); }
         _wakeAt = _recording.Count;
         _ringCount = 0;
         _framesSinceWake = _speechRun = _silentFrames = 0;
+        _followUp = false;
+        // A short command said in the same breath ("hey moon pause") can be over before the spotter reports the phrase: it is already in
+        // the look-back, after the pause that ends "moon". It counts as heard, so the recording ends on the next silence instead of
+        // waiting for more words and reporting "nothing said".
+        _heard = commandFrames >= SpeechFramesToStart;
+        if (!_heard) _peak = 0;
+    }
+
+    /// <summary>A conversation follow-up: start recording now, without a wake phrase and without the look-back (it may hold MoonLeap's own voice).</summary>
+    public void Listen()
+    {
+        if (_recording is not null) return;
+        _recording = new List<float>(SampleRate * 4);
+        _wakeAt = 0;
+        _ringCount = 0;
+        _framesSinceWake = _speechRun = _silentFrames = 0;
         _heard = false;
+        _followUp = true;
         _peak = 0;
     }
+
+    private bool _followUp;
 
     /// <summary>
     /// Where the look-back should start: just before the latest pause in it (100 ms or more of quiet), which normally separates "moon" from
     /// a command already begun; the whole look-back when there is no such pause.
     /// </summary>
-    private int LookBackStart()
+    private int LookBackStart(out int commandFrames)
     {
+        commandFrames = 0;
         int frames = _ringCount / FrameSize;
         int offset = _ringCount - frames * FrameSize; // whole frames aligned to the newest sample
         int i = frames - 1;
         while (i >= 0 && IsSpeechFrame(offset + i * FrameSize)) i--;         // the command already being said
         int quietEnd = i;
         while (i >= 0 && !IsSpeechFrame(offset + i * FrameSize)) i--;        // the pause before it
-        if (quietEnd - i < GapFrames) return 0;
+        if (quietEnd - i < GapFrames)
+        {
+            // No pause in the look-back: "hey moon pause" said fast is one run of speech. When asked to, count it as heard: the recording
+            // then ends on the next silence and the transcript (cleaned of the wake phrase) decides whether a command was in it.
+            if (TrustLookback) for (int f = 0; f < frames; f++) if (IsSpeechFrame(offset + f * FrameSize)) commandFrames++;
+            return 0;
+        }
+        commandFrames = frames - 1 - quietEnd;
         return offset + Math.Max(0, quietEnd + 1 - LeadFrames) * FrameSize;   // keep a little of the pause as lead-in
     }
 
@@ -184,7 +219,7 @@ public sealed class WakeCommandRecorder
     private WakeCommand Take(WakeRecordEnd why)
     {
         var samples = _recording!.ToArray();
-        var command = new WakeCommand(samples, _peak, why, _heard);
+        var command = new WakeCommand(samples, _peak, why, _heard, _followUp);
         _recording = null;
         _ringCount = 0;
         return command;

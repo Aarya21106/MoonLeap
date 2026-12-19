@@ -1,10 +1,12 @@
 using System.Text;
+using MoonLeap.Core.Safety;
 
 namespace MoonLeap.Core.Agent;
 
 /// <summary>
 /// The screen as a brain reads it: a header line, then one row per element, e.g. <c>#12 button "Send"</c> or
-/// <c>#4 edit "Search" value="cats" focused</c>. Password fields never show a value, whatever the snapshot holds.
+/// <c>#4 edit "Search" value="cats" focused</c>. Password fields never show a value, whatever the snapshot holds, and values or names that
+/// look like secrets (card numbers, tokens, codes in OTP fields, anything in a field named password/PIN/CVV/token) show as [hidden].
 /// </summary>
 public static class TreeText
 {
@@ -24,11 +26,13 @@ public static class TreeText
     {
         var sb = new StringBuilder(48);
         sb.Append('#').Append(e.Ref).Append(' ').Append(e.Role);
-        if (e.Name.Length > 0) sb.Append(" \"").Append(Quote(e.Name)).Append('"');
+        if (e.Name.Length > 0) sb.Append(" \"").Append(Quote(SecretRedactor.Text(e.Name))).Append('"');
+        var value = SecretRedactor.Value(e.Name + " " + e.AutomationId, e.Value);
         if (e.IsPassword) sb.Append(" password");
-        else if (!string.IsNullOrEmpty(e.Value) && e.Value != e.Name) sb.Append(" value=\"").Append(Quote(e.Value)).Append('"');
+        else if (!string.IsNullOrEmpty(value) && e.Value != e.Name) sb.Append(" value=\"").Append(Quote(value)).Append('"');
         if (e.Focused) sb.Append(" focused");
         if (!e.Enabled) sb.Append(" disabled");
+        if (e.Layer is { } layer) sb.Append(" (in open ").Append(layer).Append(')');
         if (withBounds) sb.Append(" @").Append(e.X).Append(',').Append(e.Y).Append(' ').Append(e.Width).Append('x').Append(e.Height);
         return sb.ToString();
     }

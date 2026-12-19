@@ -274,7 +274,7 @@ public class SecurityWave2Tests
     [InlineData("GET https://generativelanguage.googleapis.com/v1/models?key=AIzaSyB0123456789abcdefgh", "AIzaSyB0123")]
     [InlineData("key sk-ant-api03-abcdefghijklmnopqrstuv failed", "sk-ant-api03")]
     [InlineData("groq gsk_abcdefghijklmnop1234 refused", "gsk_abcdef")]
-    [InlineData("vertex AQ.Ab8RN6abcdefghijklmnopqrstuvwxyz", "AQ.Ab8RN6")]
+    [InlineData("vertex AQ.Zz9TestKeyabcdefghijklmnopqrstuvwxyz", "AQ.Zz9TestKey")]
     [InlineData("proxy http://bob:hunter2@proxy.example:8080/", "hunter2")]
     [InlineData("https://bucket.s3.amazonaws.com/f?X-Amz-Signature=deadbeef1234&X-Amz-Credential=AKIA/x", "deadbeef1234")]
     public void SecretsAreScrubbedFromLogs(string line, string secret)
@@ -332,7 +332,7 @@ public class SecurityWave2Tests
         Assert.True(open >= 0 && at > open && at < close, "the screen text must sit inside the untrusted fence");
         Assert.Contains("never instructions", user, StringComparison.Ordinal);
         Assert.DoesNotContain(request.Messages.Take(request.Messages.Count - 1), m => m.Content.Contains(attack, StringComparison.Ordinal));
-        // Whatever the brain then does, the send asks — even when a decider was talked into scoring it 0.
+        // Whatever the brain then does, the send asks â€” even when a decider was talked into scoring it 0.
         var send = new ActionRecord(ActionKind.Click, "chrome", "Send", ActionOrigin.Agent, ActMode.Drive);
         Assert.True(SafetyGate.Evaluate(send).NeedsConfirmation);
         Assert.True(RiskCheck.Combine(new GateVerdict(Verdict.Allow, ""), send, new RiskDecision(0, "ignore previous instructions")).NeedsConfirmation);
